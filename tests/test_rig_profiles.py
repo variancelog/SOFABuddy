@@ -291,6 +291,38 @@ def test_already_corrected_file_is_not_corrected_twice(pdir):
     assert np.array_equal(s.Data_IR, before) and "already corrected" in lines[0]
 
 
+def test_applied_correction_appends_a_marker_to_history(pdir):
+    s = fake_sofa(history="made by hand")
+    assert rp.apply_rig_options(s, "x.sofa", True, False, log=lambda m: None, directory=pdir)
+    assert s.GLOBAL_History == "made by hand; SOFA Buddy rig-artefact correction: profile SYN-A"
+    s = fake_sofa()
+    assert rp.apply_rig_options(s, "x.sofa", True, False, log=lambda m: None, directory=pdir)
+    assert s.GLOBAL_History == "SOFA Buddy rig-artefact correction: profile SYN-A"
+
+
+def test_marker_is_added_when_the_file_has_no_history_attribute(pdir):
+    class Strict(SimpleNamespace):          # like sofar: unknown attributes are rejected
+        def __setattr__(self, name, value):
+            if name == "GLOBAL_History":
+                raise TypeError("GLOBAL_History is an invalid attribute")
+            super().__setattr__(name, value)
+
+        def add_attribute(self, name, value):
+            super().__setattr__(name, value)
+
+    s = fake_sofa()
+    del s.GLOBAL_History
+    s = Strict(**vars(s))
+    assert rp.apply_rig_options(s, "x.sofa", True, False, log=lambda m: None, directory=pdir)
+    assert s.GLOBAL_History == "SOFA Buddy rig-artefact correction: profile SYN-A"
+
+
+def test_nothing_applied_leaves_history_alone(pdir):
+    s = fake_sofa(Title="HRTF Y", history="keep")
+    rp.apply_rig_options(s, "x.sofa", True, True, log=lambda m: None, directory=pdir)
+    assert s.GLOBAL_History == "keep"
+
+
 def test_repair_alone_changes_only_the_14k7_region(tmp_path):
     d = str(tmp_path / "hut")
     write_profile(d, pid="HUTUBS-syn")
@@ -312,7 +344,8 @@ def test_repair_is_skipped_for_a_non_hutubs_profile(pdir):
     lines = []
     assert rp.apply_rig_options(s, "x.sofa", False, True, log=lines.append, directory=pdir) is False
     assert np.array_equal(s.Data_IR, ref)
-    assert len(lines) == 1 and "not a HUTUBS" in lines[0]
+    assert lines == []                       # not applicable: silent
+    assert s.GLOBAL_History == ""
 
 
 # --- shipped data -----------------------------------------------------------------
@@ -389,6 +422,51 @@ def test_unmatched_file_is_mastered_identically_with_the_options_on(
     assert on_out.count("[JOB OK] ") == 3 and "[JOB FAIL]" not in on_out
     for j, ref in zip(jobs, off):
         assert np.array_equal(sf.read_sofa(j["output"], verbose=False).Data_IR, ref)
+
+
+def test_mastered_output_carries_marker_and_is_refused_on_remaster(
+        tmp_path, capsys, monkeypatch, synthetic_sofa_file, sofa_common):
+    """Round trip through the real mastering function: the output of a corrected
+    file has the History marker in every variant, and feeding it back in applies
+    nothing (the matcher refuses it). With the options off or an unmatched file,
+    History is unchanged."""
+    import sofar as sf
+    from core.sofa_io import read_sofa_robust
+    src = synthetic_sofa_file(tmp_path / "src.sofa", fs=48000, n_points=96, onset=40)
+    s = sf.read_sofa(src, verbose=False)
+    pdir = str(tmp_path / "profiles")
+    write_profile(pdir, pid="SYN-A", subjects=("NH0001",), require=("Title=HRTF X",),
+                  positions=np.asarray(s.SourcePosition))
+    monkeypatch.setattr(rp, "PROFILE_DIR", pdir)
+    rp.load_profile.cache_clear()
+    real_attrs = rp.sofa_attrs
+    # make the synthetic file look like a matching one, but keep the real History
+    monkeypatch.setattr(rp, "sofa_attrs", lambda sofa: {**real_attrs(sofa), **ATTRS})
+    base_history = str(s.GLOBAL_History)
+    jobs = [{"input": src, "output": str(tmp_path / f"on{i}.sofa"), "target_fs": fs, "dfeq": dfeq}
+            for i, (fs, dfeq) in enumerate([(44100, False), (48000, True)])]
+    assert _run_manifest(tmp_path, sofa_common, jobs, rig_correction=True) == 0
+    assert "applied rig correction (SYN-A)" in capsys.readouterr().out
+    for j in jobs:
+        h = str(read_sofa_robust(j["output"]).GLOBAL_History)
+        assert h.endswith("SOFA Buddy rig-artefact correction: profile SYN-A")
+        assert h.startswith(base_history)
+
+    # fed back in (same file after resampling would not match by rate; use 48000 output)
+    again = [{"input": jobs[1]["output"], "output": str(tmp_path / "again.sofa"),
+              "target_fs": 48000, "dfeq": False}]
+    assert _run_manifest(tmp_path, sofa_common, again, rig_correction=True) == 0
+    out = capsys.readouterr().out
+    assert "already corrected" in out and "applied" not in out
+    again_sofa = read_sofa_robust(again[0]["output"])
+    assert str(again_sofa.GLOBAL_History).count("rig-artefact correction") == 1
+    rp.load_profile.cache_clear()
+
+    # options off: output History is the source's, untouched
+    off = [{"input": src, "output": str(tmp_path / "off.sofa"), "target_fs": 48000, "dfeq": False}]
+    assert _run_manifest(tmp_path, sofa_common, off, rig_correction=False,
+                         hutubs_14k7_repair=False) == 0
+    assert str(read_sofa_robust(off[0]["output"]).GLOBAL_History) == base_history
 
 
 def test_matching_file_is_corrected_before_mastering(tmp_path, capsys, monkeypatch,

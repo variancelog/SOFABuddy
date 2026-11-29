@@ -178,7 +178,10 @@ def test_reflection_gate_four_way_sync():
             "argparse": cli[name],
             "dfhrtf_processor fallback": fallbacks[name],
         }
-        if len(set(sources.values())) != 1:
+        # a set treats 1 and True as equal; the boolean switch must also agree in type
+        keyed = ({k: (type(v), v) for k, v in sources.items()} if suffix == ""
+                 else sources)
+        if len(set(keyed.values())) != 1:
             mismatches[name] = sources
     assert not mismatches, (
         "Reflection-gate defaults are out of sync. All four must agree "
@@ -196,7 +199,7 @@ def test_rig_profile_options_default_on_in_json_and_cli():
     adv = C.load_defaults()["sofa"]["advanced"]
     cli = vars(build_parser().parse_args([]))
     for key in ("rig_correction", "hutubs_14k7_repair"):
-        assert adv[key] is True
+        assert adv[key] is True          # identity: 1 would not pass
         assert cli[key] is True
         assert key not in _KNOWN_INTENTIONAL_DIVERGENCES["sofa"]
 

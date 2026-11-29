@@ -39,6 +39,15 @@ NFFT_DESIGN = 8192      # grid the gain is interpolated onto before the cepstral
 END_FADE = 32           # samples of cosine fade at the end of the output
 MIN_COVERAGE = 0.95     # a file must contain at least this share of the profile's directions
 APPLIED_TAG = "rig-artefact correction"   # History marker of files already corrected
+MARKER_PREFIX = "SOFA Buddy " + APPLIED_TAG
+
+
+def marker_text(profile_id, repair_applied):
+    """The note appended to a corrected file's History, e.g.
+    'SOFA Buddy rig-artefact correction: profile ARI-C; 14.7 kHz repair'."""
+    parts = ([f"profile {profile_id}"] if profile_id else []) + \
+            (["14.7 kHz repair"] if repair_applied else [])
+    return f"{MARKER_PREFIX}: {'; '.join(parts)}"
 
 _CODE_RE = re.compile(r"NH\d{4}|pp\d{3}|HATO\d{3}")
 
@@ -314,9 +323,13 @@ def sofa_attrs(sofa):
 def apply_rig_options(sofa, filename, rig_correction, hutubs_14k7_repair, log=print, directory=None):
     """Apply the enabled rig options to sofa.Data_IR in memory (never to the file).
 
-    Does nothing (and prints nothing) when both options are off. Otherwise
-    prints exactly one line saying what was applied or why nothing was.
-    Returns True if the impulse responses were changed.
+    Does nothing (and prints nothing) when both options are off. A file whose
+    History already carries APPLIED_TAG (SOFA Buddy's own marker, or the research
+    tool's) gets nothing applied. Otherwise prints at most one line saying what
+    was applied or why nothing was; the 14.7 kHz repair simply not applying to a
+    non-HUTUBS file is silent. When the impulse responses change, a marker
+    (marker_text) is appended to sofa.GLOBAL_History so the mastered output
+    carries it. Returns True if the impulse responses were changed.
     """
     if not (rig_correction or hutubs_14k7_repair):
         return False
@@ -336,21 +349,28 @@ def apply_rig_options(sofa, filename, rig_correction, hutubs_14k7_repair, log=pr
             return False
         repair = None
         subject = None
-        if hutubs_14k7_repair:
-            if not prof.profile_id.startswith("HUTUBS"):
-                log(f"   [Rig] 14.7 kHz repair: not a HUTUBS-measured file ({prof.profile_id}), skipped.")
-            else:
-                subject, _ = subject_code(attrs, filename)
-                repair = load_repair147(directory)
-                if subject not in repair.subs:
-                    log(f"   [Rig] 14.7 kHz repair: subject {subject} is not in the model, skipped.")
-                    repair = None
+        note = ""
+        if hutubs_14k7_repair and prof.profile_id.startswith("HUTUBS"):
+            subject, _ = subject_code(attrs, filename)
+            repair = load_repair147(directory)
+            if subject not in repair.subs:
+                note = f"; 14.7 kHz repair skipped, subject {subject} is not in the model"
+                repair = None
         if not rig_correction and repair is None:
+            if note:
+                log(f"   [Rig] 14.7 kHz repair: nothing applied{note[1:]}.")
             return False
         sofa.Data_IR = correct_ir(ir, fs, sp, prof, repair, subject, wobble=bool(rig_correction))
         parts = ([f"rig correction ({prof.profile_id})"] if rig_correction else []) + \
                 (["14.7 kHz repair"] if repair is not None else [])
-        log(f"   [Rig] applied {' + '.join(parts)}; impulse responses now {sofa.Data_IR.shape[-1]} samples.")
+        old = str(attrs.get("History", "") or "").strip()
+        marker = marker_text(prof.profile_id if rig_correction else None, repair is not None)
+        new_history = f"{old}; {marker}" if old else marker
+        if hasattr(sofa, "GLOBAL_History") or not hasattr(sofa, "add_attribute"):
+            sofa.GLOBAL_History = new_history
+        else:                       # sofar objects reject unknown attributes (e.g. HUTUBS has no History)
+            sofa.add_attribute("GLOBAL_History", new_history)
+        log(f"   [Rig] applied {' + '.join(parts)}; impulse responses now {sofa.Data_IR.shape[-1]} samples{note}.")
         return True
     except Exception as e:  # a broken profile must not silently half-apply
         raise RuntimeError(f"rig correction failed: {e}") from e
