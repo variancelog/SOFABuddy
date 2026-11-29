@@ -256,6 +256,61 @@ class TestMakeSmoother:
         assert f"Smoothing: Hybrid (s L {m_df[1]}, R {m_df[2]})" in titles[0]
         assert f"Smoothing: Hybrid (s L {m_st[1]}, R {m_st[2]})" in titles[1]
 
+    @pytest.mark.parametrize("mode", ["none", "huber"])
+    def test_hybrid_low_mode_reaches_the_smoother_and_has_no_s(self, dfhrtf_args, mode):
+        from core.hybrid_smoothing import HybridParams, hybrid_smooth
+        args = dfhrtf_args(smoothing="hybrid", hybrid_low_mode=mode)
+        smooth_fn, _ = make_smoother(args)
+        freqs, mags = self._data(0)
+        np.testing.assert_allclose(
+            smooth_fn(freqs, mags, self.OUT),
+            hybrid_smooth(freqs, mags, HybridParams(low_mode=mode), self.OUT,
+                          mean_mode=args.smoothing_mean_mode, window=args.smoothing_window),
+            rtol=0, atol=1e-12)
+        assert smooth_fn.last_s is None
+
+    def test_bad_hybrid_low_mode_fails_cleanly(self, dfhrtf_args):
+        with pytest.raises(ValueError, match="low_mode"):
+            make_smoother(dfhrtf_args(smoothing="hybrid", hybrid_low_mode="bogus"))
+
+    def test_cli_rejects_bad_hybrid_low_mode(self):
+        import subprocess, sys
+        from pathlib import Path
+        script = Path(__file__).resolve().parents[1] / "core" / "scripts" / "generate_dfhrtf.py"
+        r = subprocess.run([sys.executable, str(script), "--smoothing", "hybrid",
+                            "--hybrid-low-mode", "bogus", "--input", "x.sofa"],
+                           capture_output=True, text=True)
+        assert r.returncode == 2 and "hybrid-low-mode" in r.stderr
+
+    @pytest.mark.parametrize("mode, label", [("none", "Hybrid (HF only)"),
+                                              ("huber", "Hybrid (robust, full range)")])
+    def test_run_dfhrtf_without_a_spline_logs_the_mode_and_titles_the_graphs(
+            self, dfhrtf_args, tmp_path, monkeypatch, capsys, mode, label):
+        from types import SimpleNamespace
+        from core.scripts import generate_dfhrtf as gd
+        rng = np.random.default_rng(0)
+        az = np.concatenate([np.arange(0, 360, 30.0)] * 3)
+        el = np.repeat([-30.0, 0.0, 30.0], 12)
+        fake = SimpleNamespace(
+            Data_IR=rng.normal(0, 1, (36, 2, 256)) * np.exp(-np.arange(256) / 40.0),
+            Data_SamplingRate=48000.0,
+            SourcePosition=np.column_stack([az, el, np.ones(36)]))
+        monkeypatch.setattr(gd, "read_sofa_robust", lambda path: fake)
+        titles = []
+        plt = gd._get_pyplot()
+        real_title = plt.title
+        monkeypatch.setattr(plt, "title", lambda t, *a, **k: (titles.append(t), real_title(t, *a, **k))[1])
+        (tmp_path / "x.sofa").write_bytes(b"")
+        gd.run_dfhrtf(dfhrtf_args(smoothing="hybrid", hybrid_low_mode=mode,
+                                  input=str(tmp_path / "x.sofa"),
+                                  graph_out=str(tmp_path / "df.png"),
+                                  graph_stereo_out=str(tmp_path / "st.png")))
+        out = capsys.readouterr().out
+        assert f"-> Hybrid low/mid: {mode} (no spline s)\n" in out
+        assert f"-> Hybrid low/mid (stereo): {mode} (no spline s)\n" in out
+        assert "Hybrid s" not in out
+        assert f"Smoothing: {label}" in titles[0] and f"Smoothing: {label}" in titles[1]
+
     def test_hybrid_mode_is_case_insensitive(self, dfhrtf_args):
         _, label = make_smoother(dfhrtf_args(smoothing="Hybrid"))
         assert label == "Hybrid Smoothing"

@@ -12,7 +12,10 @@ def format_hybrid_s(s_pair):
     return f"L {s_pair[0]:.1f}, R {s_pair[1]:.1f}"
 
 
-def smoothing_display_name(smoothing, window=None, hybrid_s=None):
+HYBRID_MODE_LABELS = {"none": "HF only", "huber": "robust, full range"}
+
+
+def smoothing_display_name(smoothing, window=None, hybrid_s=None, hybrid_low_mode=None):
     """Render a smoothing setting the way the GUI dropdown shows it.
 
     Accepts the dropdown value ('Variable', '1/24') as well as the backend
@@ -21,11 +24,16 @@ def smoothing_display_name(smoothing, window=None, hybrid_s=None):
     For Hybrid, *hybrid_s* (a (left, right) pair of the spline smoothness values
     used) is appended: 'Hybrid (s L 9.4, R 9.0)'. Without it the name stays
     plain 'Hybrid' (averaged graphs have no single s; filenames never carry it).
+    When Hybrid's low/mid regime is not the spline (*hybrid_low_mode* 'none' or
+    'huber') there is no s, and the name says so instead: 'Hybrid (HF only)' /
+    'Hybrid (robust, full range)'.
     """
     s = str(smoothing).strip()
     if s.lower() == "hybrid":
         # No window suffix: the window only shapes Hybrid's first stage, and the
         # curve is not a windowed average.
+        if hybrid_low_mode in HYBRID_MODE_LABELS:
+            return f"Hybrid ({HYBRID_MODE_LABELS[hybrid_low_mode]})"
         return f"Hybrid (s {format_hybrid_s(hybrid_s)})" if hybrid_s is not None else "Hybrid"
     name = "Variable" if s.lower() == "variable" else f"1/{s.split('/')[-1]}"
     if window is not None:
@@ -33,13 +41,14 @@ def smoothing_display_name(smoothing, window=None, hybrid_s=None):
     return name
 
 
-def graph_subtitle(tilt, smoothing=None, window=None, hybrid_s=None, gate_ms=None):
+def graph_subtitle(tilt, smoothing=None, window=None, hybrid_s=None, gate_ms=None,
+                   hybrid_low_mode=None):
     """Second line of a DFHRTF graph title: tilt, then smoothing (and its
     window) if known, then the reflection-gate length if one was applied.
-    *hybrid_s*: see smoothing_display_name()."""
+    *hybrid_s*, *hybrid_low_mode*: see smoothing_display_name()."""
     line = f"Spectral Tilt: {tilt} dB/oct"
     if smoothing is not None:
-        line += f"; Smoothing: {smoothing_display_name(smoothing, window, hybrid_s)}"
+        line += f"; Smoothing: {smoothing_display_name(smoothing, window, hybrid_s, hybrid_low_mode)}"
     if gate_ms is not None:
         line += f"; Gate {gate_ms:g} ms"
     return line

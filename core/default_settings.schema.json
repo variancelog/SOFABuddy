@@ -466,6 +466,14 @@
               "maximum": 20,
               "description": "Hybrid smoothing: reweighting iterations of the high-frequency robust fit. 1-20."
             },
+            "hybrid_low_mode": {
+              "enum": [
+                "spline",
+                "none",
+                "huber"
+              ],
+              "description": "Hybrid smoothing: what happens below hybrid_xover_hz. 'spline' (the default) is the TV-weighted smoothing spline that bridges narrow ripple. 'none' leaves the 1/48-octave curve unchanged there. 'huber' applies the robust high-frequency local cubic fit across the whole spectrum, so hybrid_xover_hz and its width have no effect. With 'none' or 'huber' there is no spline, so the s settings are ignored. Try 'huber' or 'none' when the reflection gate is on, since it has already removed the rig ripple the spline exists to bridge."
+            },
             "reflection_gate": {
               "type": "boolean",
               "description": "Reflection gate: remove rig-reflection ripple from the diffuse-field spectrum before smoothing (per-SOFA diffuse-field outputs only). Reflections arriving later than reflection_gate_ms show as ripple of constant period in Hz; the gate removes it by cutting the direction-averaged autocorrelation beyond that lag. Harmless on simulated data."

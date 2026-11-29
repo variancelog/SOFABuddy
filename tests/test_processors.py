@@ -512,6 +512,11 @@ class TestSmoothingProfileHandoff:
                 common["hybrid_huber_window"], common["hybrid_huber_delta"],
                 common["hybrid_huber_iter"]) == (6000.0, 0.2, 1.0, 2.0, 3.0, 9.0, 11, 0.2, 3)
 
+    def test_hybrid_low_mode_reaches_the_backend_and_defaults_to_spline(self, spies, tmp_path, monkeypatch):
+        assert self._common(spies, tmp_path, monkeypatch, {"hybrid_low_mode": "huber"})[
+            "hybrid_low_mode"] == "huber"
+        assert self._common(spies, tmp_path, monkeypatch, {})["hybrid_low_mode"] == "spline"
+
     def test_reflection_gate_settings_reach_the_backend(self, spies, tmp_path, monkeypatch):
         common = self._common(spies, tmp_path, monkeypatch, {
             "reflection_gate": False, "reflection_gate_ms": 2.5,
@@ -557,6 +562,16 @@ def test_graph_subtitle_names_smoothing_like_the_dropdown(value, shown):
     from core.plotting import graph_subtitle
 
     assert graph_subtitle(0.0, value) == f"Spectral Tilt: 0.0 dB/oct; Smoothing: {shown}"
+
+
+def test_graph_subtitle_names_hybrid_modes_without_an_s():
+    from core.plotting import graph_subtitle
+    assert graph_subtitle(0.0, "hybrid", hybrid_s=None, hybrid_low_mode="huber").endswith(
+        "Smoothing: Hybrid (robust, full range)")
+    assert graph_subtitle(0.0, "hybrid", hybrid_low_mode="none").endswith("Smoothing: Hybrid (HF only)")
+    assert graph_subtitle(0.0, "hybrid", hybrid_low_mode="spline").endswith("Smoothing: Hybrid")
+    assert graph_subtitle(0.0, "hybrid", hybrid_s=(9.4, 9.0), hybrid_low_mode="spline").endswith(
+        "Smoothing: Hybrid (s L 9.4, R 9.0)")
 
 
 def test_graph_subtitle_without_smoothing_is_tilt_only():

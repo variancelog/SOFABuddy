@@ -20,6 +20,13 @@ from core.smoothing import fixed_smooth, generate_fractional_octave_frequencies
 FIXTURE = Path(__file__).parent / "data" / "hybrid_reference.npz"
 GRID = generate_fractional_octave_frequencies(20.0, 20000.0, 48)
 
+# The parameter values the reference fixture (and the reference implementation it
+# came from) were computed with. Deliberately NOT the shipped defaults, which the
+# owner tunes in default_settings.json; s_min/s_max are pinned per test.
+REFERENCE_PARAMS = dict(xover_hz=7350.0, xover_width_oct=0.08, tv_weight=0.65)
+# Same, plus the old s_min, for behaviour tests whose numbers were tuned against it.
+OLD_DEFAULTS = dict(REFERENCE_PARAMS, s_min=4.0)
+
 
 @pytest.fixture(scope="module")
 def fx():
@@ -78,7 +85,7 @@ def test_port_matches_reference_on_every_fixture_curve(fx):
     assert any("pp001" in n for n in names) and any("syn" in n for n in names)
     for j, name in enumerate(names):
         # explicit s: the fixed-s path IS the reference algorithm
-        got = smooth_option4(fx[f"ref_{j}_freqs"], fx[f"ref_{j}_in"], s=6.5)
+        got = smooth_option4(fx[f"ref_{j}_freqs"], fx[f"ref_{j}_in"], HybridParams(**REFERENCE_PARAMS), s=6.5)
         np.testing.assert_allclose(got, fx[f"ref_{j}_out"], rtol=0, atol=1e-6, err_msg=name)
 
 
@@ -97,7 +104,7 @@ def test_app_entry_point_matches_reference_end_to_end(fx):
     looser tolerance (0.0484 dB measured: FITPACK knot selection is discrete, so
     sub-millidB input differences move the spline a few hundredths of a dB)."""
     # s_min == s_max pins the adaptive s to the reference's 6.5.
-    pinned = HybridParams(s_min=6.5, s_max=6.5)
+    pinned = HybridParams(**REFERENCE_PARAMS, s_min=6.5, s_max=6.5)
     out = hybrid_smooth(fx["e2e_raw_freqs"], fx["e2e_raw_mags"], pinned, GRID)
     out = out - out[_bin(1000.0)]
     assert out.shape == GRID.shape
@@ -142,13 +149,13 @@ def test_narrow_dip_below_crossover_is_bridged():
     shape = np.cos(np.linspace(-np.pi / 2, np.pi / 2, 5)) ** 2        # 5 bins, 3 dB
     dipped = y.copy()
     dipped[k - 2:k + 3] -= 3.0 * shape
-    out = smooth_option4(GRID, dipped)
+    out = smooth_option4(GRID, dipped, HybridParams(**OLD_DEFAULTS))  # dip at 6.5 kHz must sit below the crossover
     assert (y[k] - out[k]) < 0.8            # most of the 3 dB dip is gone
     # the same dip above the crossover is kept (it could be a real pinna feature)
     k2 = _bin(11000.0)
     moved = y.copy()
     moved[k2 - 2:k2 + 3] -= 3.0 * shape
-    assert (y[k2] - smooth_option4(GRID, moved)[k2]) > 2.0 * (y[k] - out[k])
+    assert (y[k2] - smooth_option4(GRID, moved, HybridParams(**OLD_DEFAULTS))[k2]) > 2.0 * (y[k] - out[k])
 
 
 def test_crossover_is_continuous():
@@ -305,7 +312,7 @@ def test_bad_params_raise(kw):
 
 def test_default_params_construct():
     p = HybridParams()
-    assert (p.xover_hz, p.huber_window, p.huber_iter) == (7350.0, 9, 6)
+    assert (p.xover_hz, p.huber_window, p.huber_iter) == (6000.0, 9, 6)
 
 
 _HYBRID_SETTINGS = [
@@ -318,6 +325,7 @@ _HYBRID_SETTINGS = [
     ("hybrid_huber_window", 11, 4),
     ("hybrid_huber_delta", 0.2, 3.0),
     ("hybrid_huber_iter", 10, 500),
+    ("hybrid_low_mode", "huber", "bogus"),
 ]
 
 
@@ -349,7 +357,7 @@ def test_missing_hybrid_keys_are_filled_from_defaults(tmp_path):
     user.write_text(json.dumps({"schema_version": 2, "dfhrtf": {"advanced": {"n_fft": 8192}}}))
     cfg, _ = C.load_merged(user)
     assert cfg["dfhrtf"]["advanced"]["hybrid_huber_window"] == 9
-    assert cfg["dfhrtf"]["advanced"]["hybrid_xover_hz"] == 7350.0
+    assert cfg["dfhrtf"]["advanced"]["hybrid_xover_hz"] == 6000.0
     assert cfg["dfhrtf"]["advanced"]["n_fft"] == 8192
 
 
@@ -415,10 +423,11 @@ def test_adaptive_s_follows_the_rule_on_fixture_curves(fx):
 
 def test_adaptive_s_grows_with_noise_and_clamps_at_both_ends():
     quiet, noisy, very = (_curve(1, noise=n) for n in (0.0, 0.08, 0.3))
-    assert _s_of(GRID, quiet) == 4.0                       # s_min
-    assert _s_of(GRID, very) == 12.0                       # s_max
+    d = HybridParams()
+    assert _s_of(GRID, quiet) == d.s_min
+    assert _s_of(GRID, very) == d.s_max
     mid = _s_of(GRID, noisy)
-    assert 4.0 < mid < 12.0
+    assert d.s_min < mid < d.s_max
     assert _s_of(GRID, noisy, HybridParams(s_min=5.0, s_max=5.0)) == 5.0
 
 
@@ -441,8 +450,8 @@ def test_each_curve_gets_its_own_s():
     f = np.fft.rfftfreq(16384, 1 / 48000.0)[1:]
     base = np.interp(np.log2(f), np.log2(GRID), _curve(0, noise=0.0))
     rng = np.random.default_rng(9)
-    _, s_quiet = hybrid_smooth(f, base, HybridParams(), GRID, return_s=True)
-    _, s_loud = hybrid_smooth(f, base + rng.normal(0, 1.0, f.size), HybridParams(), GRID,
+    _, s_quiet = hybrid_smooth(f, base, HybridParams(**OLD_DEFAULTS), GRID, return_s=True)
+    _, s_loud = hybrid_smooth(f, base + rng.normal(0, 1.0, f.size), HybridParams(**OLD_DEFAULTS), GRID,
                               return_s=True)
     assert s_quiet == 4.0 and s_loud > s_quiet
 
@@ -488,3 +497,83 @@ def test_swapped_s_bounds_fail_the_job_cleanly():
                                       "--hybrid-s-max", "6"])
     with pytest.raises(ValueError, match="s_min"):
         make_smoother(args)
+
+
+# --------------------------------------------------------------------------- #
+# Low/mid regime mode (hybrid_low_mode): spline | none | huber
+# --------------------------------------------------------------------------- #
+def _modes(**kw):
+    return {m: HybridParams(low_mode=m, **kw) for m in ("spline", "none", "huber")}
+
+
+def test_spline_mode_is_the_default_and_reports_s():
+    assert HybridParams().low_mode == "spline"
+    y = _curve(2, noise=0.2)
+    out, s = smooth_option4(GRID, y, HybridParams(low_mode="spline"), return_s=True)
+    np.testing.assert_array_equal(out, smooth_option4(GRID, y))
+    assert isinstance(s, float)
+
+
+@pytest.mark.parametrize("mode", ["none", "huber"])
+def test_non_spline_modes_have_no_s(mode):
+    y = _curve(2, noise=0.2)
+    out, s = smooth_option4(GRID, y, HybridParams(low_mode=mode), return_s=True)
+    assert s is None
+    # an explicit s is ignored, not an error
+    np.testing.assert_array_equal(
+        smooth_option4(GRID, y, HybridParams(low_mode=mode), s=5.0), out)
+    _, s_app = hybrid_smooth(*_raw(), HybridParams(low_mode=mode), GRID, return_s=True)
+    assert s_app is None
+
+
+def test_none_mode_is_the_stage_zero_curve_below_and_spline_mode_above_the_crossover():
+    y = _curve(3, noise=0.2)
+    p = _modes(**REFERENCE_PARAMS)   # the 1-octave margins below assume the old narrow crossfade
+    none = smooth_option4(GRID, y, p["none"])
+    spline = smooth_option4(GRID, y, p["spline"])
+    below = GRID < 3000.0           # > 1 octave under the 7.35 kHz crossover
+    above = GRID > 14700.0          # > 1 octave over it
+    np.testing.assert_allclose(none[below], y[below], rtol=0, atol=1e-4)
+    np.testing.assert_allclose(none[above], spline[above], rtol=0, atol=1e-4)
+    # and the spline mode really differs below (the noise is smoothed there)
+    assert np.abs(spline[below] - y[below]).max() > 0.05
+
+
+def test_huber_mode_is_the_robust_fit_everywhere_whatever_the_low_params():
+    y = _curve(4, noise=0.2)
+    want = huber_local_cubic_1d(y, 9, 0.12, 6)
+    got = smooth_option4(GRID, y, HybridParams(low_mode="huber"))
+    np.testing.assert_allclose(got, want, rtol=0, atol=1e-6)
+    odd = HybridParams(low_mode="huber", xover_hz=9000.0, xover_width_oct=0.5,
+                       tv_weight=5.0, s_factor=10.0, s_min=30.0, s_max=30.0)
+    np.testing.assert_array_equal(smooth_option4(GRID, y, odd, s=0.5), got)
+
+
+def _gauss_peak(f0=4500.0, height=10.0):
+    fwhm_oct = 1.0
+    return height * np.exp(-0.5 * (np.log2(GRID / f0) / (fwhm_oct / 2.3548)) ** 2)
+
+
+@pytest.mark.parametrize("mode", ["none", "huber"])
+def test_broad_peak_is_preserved_without_the_spline(mode):
+    y = _gauss_peak()
+    out = smooth_option4(GRID, y, HybridParams(low_mode=mode))
+    assert np.abs(out - y).max() < 0.02
+
+
+def test_one_bin_glitch_at_3k4_is_rejected_by_huber_and_untouched_by_none():
+    base = _curve(5, noise=0.0)
+    k = _bin(3400.0)
+    glitched = base.copy()
+    glitched[k] += 1.0
+    huber = HybridParams(low_mode="huber", **OLD_DEFAULTS)
+    clean_h = smooth_option4(GRID, base, huber)
+    assert (smooth_option4(GRID, glitched, huber)[k] - clean_h[k]) < 0.3     # >70% removed
+    none = smooth_option4(GRID, glitched, HybridParams(low_mode="none", **OLD_DEFAULTS))
+    assert abs(none[k] - glitched[k]) < 1e-3                                  # kept as is
+
+
+@pytest.mark.parametrize("bad", ["Spline", "off", "", None, 1, True])
+def test_invalid_low_mode_is_rejected(bad):
+    with pytest.raises(ValueError):
+        HybridParams(low_mode=bad)

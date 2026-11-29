@@ -227,6 +227,7 @@ SCHEMA: dict[str, dict] = {
     "dfhrtf.advanced.hybrid_huber_window":          {"type": int,   "choices": [5, 7, 9, 11, 13, 15]},
     "dfhrtf.advanced.hybrid_huber_delta":           {"type": float, "min": 0.05, "max": 0.30},
     "dfhrtf.advanced.hybrid_huber_iter":            {"type": int,   "min": 1, "max": 20},
+    "dfhrtf.advanced.hybrid_low_mode":              {"type": str,   "choices": ["spline", "none", "huber"]},
 
     # Reflection gate (core/reflection_gate.py); ranges mirror ReflectionGateParams.
     "dfhrtf.advanced.reflection_gate":                    {"type": bool},

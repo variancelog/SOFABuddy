@@ -1,7 +1,7 @@
 """
 Hybrid smoothing ("Option 4"): an adaptive two-regime HRTF smoother.
 
-Below the crossover (default 7.35 kHz) narrow dips are measurement artefacts
+Below the crossover (default 6 kHz) narrow dips are measurement artefacts
 (rig reflections, concha jitter), so a TV-residual-weighted smoothing spline
 bridges them. Above it, narrow high-Q peaks and notches are real pinna cues, so
 a Huber-robust local cubic fit rejects 1-bin glitches while keeping multi-bin
@@ -50,6 +50,10 @@ S_BOUND_RANGE = (0.5, 30.0)       # s_min and s_max
 HUBER_WINDOW_CHOICES = (5, 7, 9, 11, 13, 15)
 HUBER_DELTA_RANGE = (0.05, 0.30)
 HUBER_ITER_RANGE = (1, 20)
+# What happens below the crossover: "spline" (TV-weighted smoothing spline, the
+# original behaviour), "none" (the stage-0 1/48-octave curve unchanged) or
+# "huber" (the HF robust local cubic across the whole spectrum).
+LOW_MODE_CHOICES = ("spline", "none", "huber")
 
 
 @dataclass(frozen=True)
@@ -61,15 +65,16 @@ class HybridParams:
     dfhrtf_processor.py (tests/test_defaults_parity.py).
     """
 
-    xover_hz: float = 7350.0
-    xover_width_oct: float = 0.08
-    tv_weight: float = 0.65
+    xover_hz: float = 6000.0
+    xover_width_oct: float = 0.20
+    tv_weight: float = 0.60
     s_factor: float = 3.0         # s = s_factor * N * sigma^2 (see adaptive_spline_s)
-    s_min: float = 4.0
+    s_min: float = 2.5
     s_max: float = 12.0
     huber_window: int = 9
     huber_delta: float = 0.12
     huber_iter: int = 6
+    low_mode: str = "spline"      # see LOW_MODE_CHOICES
 
     def __post_init__(self):
         def check(name, rng):
@@ -98,6 +103,9 @@ class HybridParams:
                 f"huber_window must be an odd integer in "
                 f"[{HUBER_WINDOW_CHOICES[0]}, {HUBER_WINDOW_CHOICES[-1]}], got {self.huber_window!r}")
         check("huber_iter", HUBER_ITER_RANGE)
+        if self.low_mode not in LOW_MODE_CHOICES:
+            raise ValueError(
+                f"low_mode must be one of {list(LOW_MODE_CHOICES)}, got {self.low_mode!r}")
 
 
 # -- 1-D total-variation denoising (port of skimage's Chambolle) --------------
@@ -239,7 +247,14 @@ def smooth_option4(freqs, mag_db, params=None, canonical_ppo=CANONICAL_PPO,
     s: explicit spline smoothness. With s=None (the app's mode) it is chosen
     per curve by adaptive_spline_s(); an explicit value reproduces the
     reference algorithm exactly (the reference-parity tests use this). With
-    return_s=True the result is (smoothed, s_used).
+    return_s=True the result is (smoothed, s_used); s_used is None unless
+    params.low_mode is "spline" (the other modes have no spline, and s is ignored).
+
+    low_mode "spline" is the reference algorithm. "none" keeps the resampled
+    curve itself below the crossover (the crossfade still applies, so the
+    result is the curve at low frequencies and the Huber fit at high ones);
+    "huber" uses the Huber fit across the whole spectrum (the crossover has
+    no effect). Both skip the TV denoise and the spline.
 
     Resamples to a 1/48-octave log grid (PCHIP, after pre-binning anything
     denser than 1/96 octave), runs the low/mid TV-weighted spline and the HF
@@ -249,7 +264,7 @@ def smooth_option4(freqs, mag_db, params=None, canonical_ppo=CANONICAL_PPO,
     inputs denser than 1/96 octave (where the reference raised a shape error)
     are returned on their original bins.
     """
-    from scipy.interpolate import PchipInterpolator, UnivariateSpline
+    from scipy.interpolate import PchipInterpolator
 
     p = params if params is not None else HybridParams()
     freqs = np.asarray(freqs, dtype=float)
@@ -267,17 +282,21 @@ def smooth_option4(freqs, mag_db, params=None, canonical_ppo=CANONICAL_PPO,
     y = PchipInterpolator(log_f, m_in)(grid_log_f)
 
     # 2. Low/mid regime: TV-residual-weighted smoothing spline
-    x_bins = np.arange(len(grid_f), dtype=float)
-    tv_ref = _tv_denoise_1d(y, p.tv_weight, eps=1e-6, max_num_iter=1000)
-    s_used = float(s) if s is not None else adaptive_spline_s(y, tv_ref, grid_f, p)
-    resid = np.abs(y - tv_ref)
-    weights = (1.0 / (1.0 + (resid / RESIDUAL_SCALE_DB) ** 2)) * np.where(
-        grid_f > p.xover_hz, HF_WEIGHT_BOOST, 1.0)
-    with warnings.catch_warnings():
-        # FITPACK warns when s is smaller than the data can reach (a nearly
-        # noise-free curve interpolates); the interpolating fit is the intent.
-        warnings.simplefilter("ignore", UserWarning)
-        tv_spline = UnivariateSpline(x_bins, y, w=weights, s=s_used)(x_bins)
+    s_used = None
+    low_curve = y
+    if p.low_mode == "spline":
+        from scipy.interpolate import UnivariateSpline
+        x_bins = np.arange(len(grid_f), dtype=float)
+        tv_ref = _tv_denoise_1d(y, p.tv_weight, eps=1e-6, max_num_iter=1000)
+        s_used = float(s) if s is not None else adaptive_spline_s(y, tv_ref, grid_f, p)
+        resid = np.abs(y - tv_ref)
+        weights = (1.0 / (1.0 + (resid / RESIDUAL_SCALE_DB) ** 2)) * np.where(
+            grid_f > p.xover_hz, HF_WEIGHT_BOOST, 1.0)
+        with warnings.catch_warnings():
+            # FITPACK warns when s is smaller than the data can reach (a nearly
+            # noise-free curve interpolates); the interpolating fit is the intent.
+            warnings.simplefilter("ignore", UserWarning)
+            low_curve = UnivariateSpline(x_bins, y, w=weights, s=s_used)(x_bins)
 
     # 3. High-frequency regime: Huber IRLS local cubic regression
     huber_hf = huber_local_cubic_1d(
@@ -285,7 +304,10 @@ def smooth_option4(freqs, mag_db, params=None, canonical_ppo=CANONICAL_PPO,
 
     # 4. Logistic log-frequency crossover, then back to the input grid
     alpha = 1.0 / (1.0 + np.exp((grid_log_f - np.log2(p.xover_hz)) / p.xover_width_oct))
-    out_grid = alpha * tv_spline + (1.0 - alpha) * huber_hf
+    if p.low_mode == "huber":
+        out_grid = huber_hf
+    else:
+        out_grid = alpha * low_curve + (1.0 - alpha) * huber_hf
 
     out = mag_db.copy()
     # Evaluate at the ORIGINAL bins (log_in, not the pre-binned log_f): the
@@ -313,7 +335,8 @@ def hybrid_smooth(freqs, mag_db, params, out_freqs, mean_mode="power",
     padding would otherwise make the top-edge fit level dependent).
 
     The spline smoothness s is chosen for this curve alone (adaptive_spline_s);
-    with return_s=True the result is (smoothed, s_used).
+    with return_s=True the result is (smoothed, s_used), s_used being None when
+    params.low_mode is not "spline".
     """
     from scipy.interpolate import PchipInterpolator
 

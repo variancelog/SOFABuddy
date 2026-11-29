@@ -174,6 +174,7 @@ def hybrid_params_from_args(args):
         huber_window=args.hybrid_huber_window,
         huber_delta=args.hybrid_huber_delta,
         huber_iter=args.hybrid_huber_iter,
+        low_mode=args.hybrid_low_mode,
     )
 
 def reflection_gate_params_from_args(args):
@@ -200,7 +201,8 @@ def make_smoother(args):
     and --smoothing-mean-mode shape its first, 1/48-octave stage).
     smooth_fn evaluates the smoothed spectrum directly at out_freqs. The Hybrid
     smoother picks its spline smoothness s per curve; smooth_fn.last_s holds the
-    s of its most recent call (absent on the other modes).
+    s of its most recent call (absent on the other modes; None when
+    --hybrid-low-mode is not 'spline', since there is no spline).
     """
     mean_mode = args.smoothing_mean_mode
     window = args.smoothing_window
@@ -411,16 +413,16 @@ def build_parser():
                              "the ramp arriving at that point, 1.0 = linear in log-frequency)")
 
     # Hybrid smoothing (used when --smoothing hybrid); see core/hybrid_smoothing.py
-    parser.add_argument("--hybrid-xover-hz", type=float, default=7350.0,
+    parser.add_argument("--hybrid-xover-hz", type=float, default=6000.0,
                         help="Hybrid: crossover between the low/mid spline and the HF robust fit (Hz)")
-    parser.add_argument("--hybrid-xover-width-oct", type=float, default=0.08,
+    parser.add_argument("--hybrid-xover-width-oct", type=float, default=0.20,
                         help="Hybrid: logistic crossfade width (octaves)")
-    parser.add_argument("--hybrid-tv-weight", type=float, default=0.65,
+    parser.add_argument("--hybrid-tv-weight", type=float, default=0.60,
                         help="Hybrid: total-variation denoising weight for the low/mid ripple detector")
     parser.add_argument("--hybrid-s-factor", type=float, default=3.0,
                         help="Hybrid: spline smoothness s = factor * N * sigma^2, from each curve's own "
                              "noise sigma below the crossover (N = 479 grid points)")
-    parser.add_argument("--hybrid-s-min", type=float, default=4.0,
+    parser.add_argument("--hybrid-s-min", type=float, default=2.5,
                         help="Hybrid: lower bound of the per-curve spline smoothness s")
     parser.add_argument("--hybrid-s-max", type=float, default=12.0,
                         help="Hybrid: upper bound of the per-curve spline smoothness s")
@@ -430,6 +432,10 @@ def build_parser():
                         help="Hybrid: minimum Huber outlier threshold (dB)")
     parser.add_argument("--hybrid-huber-iter", type=int, default=6,
                         help="Hybrid: IRLS iterations of the HF fit")
+    parser.add_argument("--hybrid-low-mode", default="spline", choices=["spline", "none", "huber"],
+                        help="Hybrid: what happens below the crossover: 'spline' (TV-weighted smoothing "
+                             "spline), 'none' (the 1/48-octave curve unchanged) or 'huber' (the robust "
+                             "HF fit across the whole spectrum; the crossover then has no effect)")
 
     # Reflection gate (applied to the diffuse-field spectrum before smoothing);
     # see core/reflection_gate.py
@@ -540,6 +546,9 @@ def run_dfhrtf(args):
         idx_norm = (np.abs(target_freqs - norm_freq_hz)).argmin()
 
         smooth_fn, smoothing_label = make_smoother(args)
+        # Hybrid without a spline (low/mid regime 'none' or 'huber'): no s to report
+        hybrid_low_mode = (args.hybrid_low_mode if str(args.smoothing).lower() == "hybrid"
+                           and args.hybrid_low_mode != "spline" else None)
         print(f"   -> Applying {smoothing_label}...")
 
     if need_df:
@@ -559,6 +568,8 @@ def run_dfhrtf(args):
         gate_ms = gate_params.gate_ms if gate_params.enabled else None
         if df_hybrid_s:
             print(f"   -> Hybrid s: {format_hybrid_s(df_hybrid_s)}")
+        elif hybrid_low_mode:
+            print(f"   -> Hybrid low/mid: {hybrid_low_mode} (no spline s)")
 
         # 4. Normalize (0 dB at norm_freq_hz)
         # preserve_lr_balance: use a single shared mean reference so the real
@@ -625,7 +636,7 @@ def run_dfhrtf(args):
         plt.semilogx(target_freqs, val_l, label='Left Ear', linewidth=2, alpha=0.8)
         plt.semilogx(target_freqs, val_r, label='Right Ear', linewidth=2, alpha=0.8, linestyle='--')
 
-        title_str = f"Diffuse Field HRTF (Normalized)\n{graph_subtitle(args.tilt, args.smoothing, args.smoothing_window, df_hybrid_s, gate_ms)}"
+        title_str = f"Diffuse Field HRTF (Normalized)\n{graph_subtitle(args.tilt, args.smoothing, args.smoothing_window, df_hybrid_s, gate_ms, hybrid_low_mode)}"
         plt.title(title_str)
         plt.xlabel("Frequency (Hz)")
         plt.ylabel("Magnitude (dB)")
@@ -665,6 +676,8 @@ def run_dfhrtf(args):
         stereo_hybrid_s = (s_30l, smooth_fn.last_s) if s_30l is not None else None
         if stereo_hybrid_s:
             print(f"   -> Hybrid s (stereo): {format_hybrid_s(stereo_hybrid_s)}")
+        elif hybrid_low_mode:
+            print(f"   -> Hybrid low/mid (stereo): {hybrid_low_mode} (no spline s)")
 
         # Normalize — shared reference preserves the stereo pair's ILD
         if args.preserve_lr_balance:
@@ -699,7 +712,7 @@ def run_dfhrtf(args):
         plt.semilogx(target_freqs, val_30L, label='Left Ear (+30°)', linewidth=2, alpha=0.8)
         plt.semilogx(target_freqs, val_30R, label='Right Ear (-30°)', linewidth=2, alpha=0.8, linestyle='--')
         
-        title_str = f"Stereo Response (+/-30°)\n{graph_subtitle(args.tilt, args.smoothing, args.smoothing_window, stereo_hybrid_s)}"
+        title_str = f"Stereo Response (+/-30°)\n{graph_subtitle(args.tilt, args.smoothing, args.smoothing_window, stereo_hybrid_s, hybrid_low_mode=hybrid_low_mode)}"
         plt.title(title_str)
         plt.xlabel("Frequency (Hz)")
         plt.ylabel("Magnitude (dB)")

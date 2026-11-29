@@ -7,7 +7,7 @@ Two distinct contracts live here:
    defaults, `default_settings.json`, the `--var-smooth-profile` /
    `--smoothing-window` / `--smoothing-mean-mode` argparse defaults, and
    `core/dfhrtf_processor.py`'s fallbacks. A GUI run and a bare CLI run must
-   smooth identically. The nine Hybrid-smoothing parameters (`hybrid_*`) are
+   smooth identically. The ten Hybrid-smoothing parameters (`hybrid_*`) are
    synced the same way (test_hybrid_smoothing_four_way_sync). (The profile is a list in the JSON and a compact string
    on the CLI, so it is compared as the canonical string.)
 
@@ -46,7 +46,7 @@ _PROCESSOR_PATH = _REPO_ROOT / "core" / "dfhrtf_processor.py"
 _GATE_KEYS = ("", "_ms", "_fade_in_start_hz", "_fade_in_end_hz",
               "_fade_out_start_hz", "_fade_out_end_hz")
 _HYBRID_KEYS = ("xover_hz", "xover_width_oct", "tv_weight", "s_factor", "s_min", "s_max",
-                "huber_window", "huber_delta", "huber_iter")
+                "huber_window", "huber_delta", "huber_iter", "low_mode")
 
 
 def _processor_fallbacks():

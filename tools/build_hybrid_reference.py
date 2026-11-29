@@ -104,6 +104,8 @@ def huber_local_cubic_1d(y, window_length=9, delta=0.12, n_iter=6):
     return coeffs[:, 0]
 
 
+# The defaults below are the REFERENCE implementation's own values. They are independent of
+# HybridParams / default_settings.json (tests/test_hybrid_smoothing.py REFERENCE_PARAMS mirrors them).
 def smooth_option4_huber_hybrid(freqs, mag_db, xover_hz=7350.0, xover_width_oct=0.08,
                                 canonical_ppo=48.0, tv_weight=0.65, spline_smoothness=6.5,
                                 huber_window=9, huber_delta=0.12, huber_iter=6):
