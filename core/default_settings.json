@@ -84,7 +84,14 @@
       "hybrid_s_max": 12.0,
       "hybrid_huber_window": 9,
       "hybrid_huber_delta": 0.12,
-      "hybrid_huber_iter": 6
+      "hybrid_huber_iter": 6,
+
+      "reflection_gate": true,
+      "reflection_gate_ms": 1.6,
+      "reflection_gate_fade_in_start_hz": 400.0,
+      "reflection_gate_fade_in_end_hz": 600.0,
+      "reflection_gate_fade_out_start_hz": 16000.0,
+      "reflection_gate_fade_out_end_hz": 18000.0
     }
   },
   "averaging": {

@@ -27,6 +27,7 @@ from core.smoothing import (  # noqa: E402
 )
 from core.hybrid_smoothing import HybridParams, hybrid_smooth  # noqa: E402
 from core.plotting import format_hybrid_s, graph_subtitle  # noqa: E402
+from core.reflection_gate import ReflectionGateParams, reflection_gate_db  # noqa: E402
 
 
 # ================= HELPER FUNCTIONS =================
@@ -174,6 +175,19 @@ def hybrid_params_from_args(args):
         huber_delta=args.hybrid_huber_delta,
         huber_iter=args.hybrid_huber_iter,
     )
+
+def reflection_gate_params_from_args(args):
+    """ReflectionGateParams from the --reflection-gate* args (raises ValueError if
+    out of range). Attributes missing from a hand-built Namespace mean "gate off"."""
+    return ReflectionGateParams(
+        enabled=bool(getattr(args, "reflection_gate", False)),
+        gate_ms=getattr(args, "reflection_gate_ms", 1.6),
+        fade_in_start_hz=getattr(args, "reflection_gate_fade_in_start_hz", 400.0),
+        fade_in_end_hz=getattr(args, "reflection_gate_fade_in_end_hz", 600.0),
+        fade_out_start_hz=getattr(args, "reflection_gate_fade_out_start_hz", 16000.0),
+        fade_out_end_hz=getattr(args, "reflection_gate_fade_out_end_hz", 18000.0),
+    )
+
 
 def make_smoother(args):
     """Return (smooth_fn(freqs, mags_db, out_freqs), label) for --smoothing.
@@ -417,6 +431,22 @@ def build_parser():
     parser.add_argument("--hybrid-huber-iter", type=int, default=6,
                         help="Hybrid: IRLS iterations of the HF fit")
 
+    # Reflection gate (applied to the diffuse-field spectrum before smoothing);
+    # see core/reflection_gate.py
+    parser.add_argument("--reflection-gate", action=argparse.BooleanOptionalAction, default=True,
+                        help="Remove rig-reflection ripple from the diffuse-field spectrum "
+                             "(default on; --no-reflection-gate disables)")
+    parser.add_argument("--reflection-gate-ms", type=float, default=1.6,
+                        help="Reflection gate length in ms (0.5-10)")
+    parser.add_argument("--reflection-gate-fade-in-start-hz", type=float, default=400.0,
+                        help="Gate has no effect below this frequency")
+    parser.add_argument("--reflection-gate-fade-in-end-hz", type=float, default=600.0,
+                        help="Gate reaches full effect at this frequency")
+    parser.add_argument("--reflection-gate-fade-out-start-hz", type=float, default=16000.0,
+                        help="Gate starts fading out above this frequency")
+    parser.add_argument("--reflection-gate-fade-out-end-hz", type=float, default=18000.0,
+                        help="Gate has no effect above this frequency")
+
     parser.add_argument("--weighting-mode", default="auto", choices=["auto", "geometric", "uniform"],
                         help="Grid weighting mode: auto (detect balanced grids), geometric, or uniform 1/N")
 
@@ -450,6 +480,11 @@ def main():
             hybrid_params_from_args(args)
         except ValueError as exc:
             parser.error(f"--hybrid-*: {exc}")
+
+    try:
+        reflection_gate_params_from_args(args)
+    except ValueError as exc:
+        parser.error(f"--reflection-gate*: {exc}")
 
     if not args.input:
         parser.error("--input is required unless --manifest is given")
@@ -511,10 +546,17 @@ def run_dfhrtf(args):
         # FFT (Measurements, Receivers, Freqs) -> weighted power average, in dB
         avg_db = diffuse_field_db(hrirs, weights, n_fft)
 
+        # Remove rig-reflection ripple before smoothing (diffuse-field path only)
+        gate_params = reflection_gate_params_from_args(args)
+        if gate_params.enabled:
+            avg_db = reflection_gate_db(avg_db, fs, n_fft, gate_params)
+            print(f"   -> Reflection gate: {gate_params.gate_ms:g} ms")
+
         val_l = smooth_fn(fft_freqs, avg_db[0], target_freqs)
         s_l = getattr(smooth_fn, "last_s", None)
         val_r = smooth_fn(fft_freqs, avg_db[1], target_freqs)
         df_hybrid_s = (s_l, smooth_fn.last_s) if s_l is not None else None
+        gate_ms = gate_params.gate_ms if gate_params.enabled else None
         if df_hybrid_s:
             print(f"   -> Hybrid s: {format_hybrid_s(df_hybrid_s)}")
 
@@ -583,7 +625,7 @@ def run_dfhrtf(args):
         plt.semilogx(target_freqs, val_l, label='Left Ear', linewidth=2, alpha=0.8)
         plt.semilogx(target_freqs, val_r, label='Right Ear', linewidth=2, alpha=0.8, linestyle='--')
 
-        title_str = f"Diffuse Field HRTF (Normalized)\n{graph_subtitle(args.tilt, args.smoothing, args.smoothing_window, df_hybrid_s)}"
+        title_str = f"Diffuse Field HRTF (Normalized)\n{graph_subtitle(args.tilt, args.smoothing, args.smoothing_window, df_hybrid_s, gate_ms)}"
         plt.title(title_str)
         plt.xlabel("Frequency (Hz)")
         plt.ylabel("Magnitude (dB)")

@@ -26,6 +26,7 @@ import pytest
 
 import core.config as C
 from core.hybrid_smoothing import HybridParams
+from core.reflection_gate import ReflectionGateParams
 from core.smoothing import SmoothingParams
 
 
@@ -42,6 +43,8 @@ _REPO_ROOT = Path(__file__).parent.parent
 _PROCESSOR_PATH = _REPO_ROOT / "core" / "dfhrtf_processor.py"
 
 
+_GATE_KEYS = ("", "_ms", "_fade_in_start_hz", "_fade_in_end_hz",
+              "_fade_out_start_hz", "_fade_out_end_hz")
 _HYBRID_KEYS = ("xover_hz", "xover_width_oct", "tv_weight", "s_factor", "s_min", "s_max",
                 "huber_window", "huber_delta", "huber_iter")
 
@@ -69,6 +72,12 @@ def _processor_fallbacks():
     found["variable_smoothing_profile"] = m.group(1)
     for key in _HYBRID_KEYS:
         name = "hybrid_" + key
+        m = re.search(
+            r"dfhrtf_adv\.get\(\s*['\"]" + name + r"['\"]\s*,\s*([^)]+?)\s*\)", src)
+        assert m, f"no fallback found for {name} in {_PROCESSOR_PATH.name}"
+        found[name] = eval(m.group(1), {"__builtins__": {}})
+    for suffix in _GATE_KEYS:
+        name = "reflection_gate" + suffix
         m = re.search(
             r"dfhrtf_adv\.get\(\s*['\"]" + name + r"['\"]\s*,\s*([^)]+?)\s*\)", src)
         assert m, f"no fallback found for {name} in {_PROCESSOR_PATH.name}"
@@ -145,6 +154,36 @@ def test_hybrid_smoothing_four_way_sync():
         "Hybrid-smoothing defaults are out of sync. All four must agree "
         "(core/hybrid_smoothing.py HybridParams, core/default_settings.json, "
         "generate_dfhrtf.py --hybrid-* argparse defaults, "
+        f"core/dfhrtf_processor.py fallbacks):\n{mismatches}"
+    )
+
+
+def test_reflection_gate_four_way_sync():
+    """Reflection-gate parameters: ReflectionGateParams, default_settings.json,
+    the --reflection-gate* argparse defaults and dfhrtf_processor's fallbacks
+    must all agree."""
+    params = ReflectionGateParams()
+    json_adv = C.load_defaults()["dfhrtf"]["advanced"]
+    from core.scripts.generate_dfhrtf import build_parser
+    cli = vars(build_parser().parse_args([]))
+    fallbacks = _processor_fallbacks()
+
+    mismatches = {}
+    for suffix in _GATE_KEYS:
+        name = "reflection_gate" + suffix
+        field = {"": "enabled", "_ms": "gate_ms"}.get(suffix, suffix[1:])
+        sources = {
+            "ReflectionGateParams": getattr(params, field),
+            "default_settings.json": json_adv[name],
+            "argparse": cli[name],
+            "dfhrtf_processor fallback": fallbacks[name],
+        }
+        if len(set(sources.values())) != 1:
+            mismatches[name] = sources
+    assert not mismatches, (
+        "Reflection-gate defaults are out of sync. All four must agree "
+        "(core/reflection_gate.py ReflectionGateParams, core/default_settings.json, "
+        "generate_dfhrtf.py --reflection-gate* argparse defaults, "
         f"core/dfhrtf_processor.py fallbacks):\n{mismatches}"
     )
 

@@ -1,3 +1,10 @@
+## Unreleased
+
+### Added
+- **Reflection gate** for the DFHRTF diffuse-field curve, on by default. Measured HRTF sets contain rig reflections that arrive more than about 1.6 ms after the direct sound; in the direction-averaged spectrum they show up as ripple with a constant period in Hz. The gate removes it by cutting the direction-averaged autocorrelation beyond the gate length (a 1.6 ms gate with a short taper) before smoothing. On rig-free simulated data it changes the curve by about 0.01-0.02 dB, far less than smoothing does.
+  - Six JSON-only settings under `dfhrtf.advanced`: `reflection_gate` (true), `reflection_gate_ms` (1.6, range 0.5-10) and the four fade frequencies `reflection_gate_fade_in_start_hz` / `_fade_in_end_hz` (400 / 600) and `reflection_gate_fade_out_start_hz` / `_fade_out_end_hz` (16000 / 18000); CLI `--reflection-gate` / `--no-reflection-gate`, `--reflection-gate-ms` and `--reflection-gate-fade-*`. The effect is faded in and out over log-frequency because the gate misbehaves below about 500 Hz on some datasets and above about 16 kHz on band-limited ones.
+  - Applies to the per-SOFA diffuse-field outputs only (not the ±30° stereo graph or the weighted-grid graph). The job log prints `-> Reflection gate: 1.6 ms` and the diffuse-field graph subtitle ends with `Gate 1.6 ms`. Existing user settings files pick the gate up automatically (it is on); set `reflection_gate` to false to reproduce older output.
+
 ## v0.8.0 (2026-11-27)
 
 ### Added

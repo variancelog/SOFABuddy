@@ -327,6 +327,39 @@ DESCRIPTIONS: dict[str, str] = {
         "Hybrid smoothing: reweighting iterations of the high-frequency robust "
         "fit. 1-20."
     ),
+    "dfhrtf.advanced.reflection_gate": (
+        "Reflection gate: remove rig-reflection ripple from the diffuse-field "
+        "spectrum before smoothing (per-SOFA diffuse-field outputs only). "
+        "Reflections arriving later than reflection_gate_ms show as ripple of "
+        "constant period in Hz; the gate removes it by cutting the direction-"
+        "averaged autocorrelation beyond that lag. Harmless on simulated data."
+    ),
+    "dfhrtf.advanced.reflection_gate_ms": (
+        "Reflection gate: lag in milliseconds beyond which the autocorrelation "
+        "is cut (full pass up to 0.75x, raised-cosine taper to 0 at 1.25x). "
+        "Shorter removes more, but starts to touch the head's own response. "
+        "0.5-10."
+    ),
+    "dfhrtf.advanced.reflection_gate_fade_in_start_hz": (
+        "Reflection gate: below this frequency (Hz) the gate has no effect; "
+        "it fades in over log-frequency up to reflection_gate_fade_in_end_hz. "
+        "Must be below fade_in_end_hz. 20-48000."
+    ),
+    "dfhrtf.advanced.reflection_gate_fade_in_end_hz": (
+        "Reflection gate: frequency (Hz) at which the gate reaches full effect. "
+        "Must be above fade_in_start_hz and not above fade_out_start_hz. "
+        "20-48000."
+    ),
+    "dfhrtf.advanced.reflection_gate_fade_out_start_hz": (
+        "Reflection gate: frequency (Hz) above which the gate fades out again "
+        "(band-limited datasets). Must be below fade_out_end_hz and not below "
+        "fade_in_end_hz. Values above the Nyquist frequency are allowed. "
+        "20-48000."
+    ),
+    "dfhrtf.advanced.reflection_gate_fade_out_end_hz": (
+        "Reflection gate: frequency (Hz) above which the gate has no effect. "
+        "Must be above fade_out_start_hz. 20-48000."
+    ),
 
     # averaging
     "averaging.num_points": (

@@ -225,6 +225,14 @@ SCHEMA: dict[str, dict] = {
     "dfhrtf.advanced.hybrid_huber_delta":           {"type": float, "min": 0.05, "max": 0.30},
     "dfhrtf.advanced.hybrid_huber_iter":            {"type": int,   "min": 1, "max": 20},
 
+    # Reflection gate (core/reflection_gate.py); ranges mirror ReflectionGateParams.
+    "dfhrtf.advanced.reflection_gate":                    {"type": bool},
+    "dfhrtf.advanced.reflection_gate_ms":                 {"type": float, "min": 0.5, "max": 10.0},
+    "dfhrtf.advanced.reflection_gate_fade_in_start_hz":   {"type": float, "min": 20.0, "max": 48000.0},
+    "dfhrtf.advanced.reflection_gate_fade_in_end_hz":     {"type": float, "min": 20.0, "max": 48000.0},
+    "dfhrtf.advanced.reflection_gate_fade_out_start_hz":  {"type": float, "min": 20.0, "max": 48000.0},
+    "dfhrtf.advanced.reflection_gate_fade_out_end_hz":    {"type": float, "min": 20.0, "max": 48000.0},
+
     # -- averaging --
     "averaging.num_points":            {"type": int, "min": 64, "max": 4096},
     "averaging.outlier_threshold_std": {"type": float, "min": 0.1, "max": 10.0},
@@ -421,6 +429,22 @@ def validate(cfg: dict, notices: list | None = None) -> tuple:
             f"'dfhrtf.advanced.hybrid_s_max' = {s_hi}, both reverted to defaults.")
         for key in ("hybrid_s_min", "hybrid_s_max"):
             _set_nested(cfg, f"dfhrtf.advanced.{key}", _get_nested(defaults, f"dfhrtf.advanced.{key}")[0])
+
+    # Reflection-gate fade edges must be ordered (start < end for each fade,
+    # fade_in_end <= fade_out_start); clamping can't repair a bad ordering, so
+    # put all four back to the defaults.
+    _fade_keys = ("reflection_gate_fade_in_start_hz", "reflection_gate_fade_in_end_hz",
+                  "reflection_gate_fade_out_start_hz", "reflection_gate_fade_out_end_hz")
+    fades = [_get_nested(cfg, f"dfhrtf.advanced.{k}") for k in _fade_keys]
+    if all(found for _, found in fades):
+        a, b, c, d = (v for v, _ in fades)
+        if not (a < b <= c < d):
+            warnings.append(
+                "Config: the dfhrtf.advanced.reflection_gate_fade_* frequencies must satisfy "
+                f"in_start < in_end <= out_start < out_end (got {a}, {b}, {c}, {d}); "
+                "all four reverted to defaults.")
+            for key in _fade_keys:
+                _set_nested(cfg, f"dfhrtf.advanced.{key}", _get_nested(defaults, f"dfhrtf.advanced.{key}")[0])
 
     # Never persist the files list
     cfg.pop("files", None)

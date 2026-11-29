@@ -512,6 +512,24 @@ class TestSmoothingProfileHandoff:
                 common["hybrid_huber_window"], common["hybrid_huber_delta"],
                 common["hybrid_huber_iter"]) == (6000.0, 0.2, 1.0, 2.0, 3.0, 9.0, 11, 0.2, 3)
 
+    def test_reflection_gate_settings_reach_the_backend(self, spies, tmp_path, monkeypatch):
+        common = self._common(spies, tmp_path, monkeypatch, {
+            "reflection_gate": False, "reflection_gate_ms": 2.5,
+            "reflection_gate_fade_in_start_hz": 300.0, "reflection_gate_fade_in_end_hz": 700.0,
+            "reflection_gate_fade_out_start_hz": 15000.0, "reflection_gate_fade_out_end_hz": 19000.0,
+        })
+        assert (common["reflection_gate"], common["reflection_gate_ms"],
+                common["reflection_gate_fade_in_start_hz"], common["reflection_gate_fade_in_end_hz"],
+                common["reflection_gate_fade_out_start_hz"],
+                common["reflection_gate_fade_out_end_hz"]) == (False, 2.5, 300.0, 700.0, 15000.0, 19000.0)
+
+    def test_missing_reflection_gate_settings_fall_back_to_gate_on(self, spies, tmp_path, monkeypatch):
+        from core.reflection_gate import ReflectionGateParams
+        common = self._common(spies, tmp_path, monkeypatch, {})
+        p = ReflectionGateParams()
+        assert common["reflection_gate"] is p.enabled is True
+        assert common["reflection_gate_ms"] == p.gate_ms
+
     def test_missing_hybrid_settings_fall_back_to_the_factory_values(self, spies, tmp_path, monkeypatch):
         from core.hybrid_smoothing import HybridParams
         common = self._common(spies, tmp_path, monkeypatch, {})

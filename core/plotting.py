@@ -33,12 +33,15 @@ def smoothing_display_name(smoothing, window=None, hybrid_s=None):
     return name
 
 
-def graph_subtitle(tilt, smoothing=None, window=None, hybrid_s=None):
+def graph_subtitle(tilt, smoothing=None, window=None, hybrid_s=None, gate_ms=None):
     """Second line of a DFHRTF graph title: tilt, then smoothing (and its
-    window) if known. *hybrid_s*: see smoothing_display_name()."""
+    window) if known, then the reflection-gate length if one was applied.
+    *hybrid_s*: see smoothing_display_name()."""
     line = f"Spectral Tilt: {tilt} dB/oct"
     if smoothing is not None:
         line += f"; Smoothing: {smoothing_display_name(smoothing, window, hybrid_s)}"
+    if gate_ms is not None:
+        line += f"; Gate {gate_ms:g} ms"
     return line
 
 
