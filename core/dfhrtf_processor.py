@@ -280,7 +280,7 @@ def process_dfhrtf_exports(config, progress_callback, log_callback, error_callba
             "hybrid_huber_window": int(dfhrtf_adv.get('hybrid_huber_window', 9)),
             "hybrid_huber_delta": float(dfhrtf_adv.get('hybrid_huber_delta', 0.12)),
             "hybrid_huber_iter": int(dfhrtf_adv.get('hybrid_huber_iter', 6)),
-            "hybrid_low_mode": str(dfhrtf_adv.get('hybrid_low_mode', 'spline')).lower(),
+            "hybrid_low_mode": str(dfhrtf_adv.get('hybrid_low_mode', 'huber')).lower(),
             # Reflection gate (keep in sync: test_reflection_gate_four_way_sync)
             "reflection_gate": bool(dfhrtf_adv.get('reflection_gate', True)),
             "reflection_gate_ms": float(dfhrtf_adv.get('reflection_gate_ms', 1.6)),

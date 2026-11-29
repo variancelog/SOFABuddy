@@ -74,7 +74,7 @@ class HybridParams:
     huber_window: int = 9
     huber_delta: float = 0.12
     huber_iter: int = 6
-    low_mode: str = "spline"      # see LOW_MODE_CHOICES
+    low_mode: str = "huber"       # see LOW_MODE_CHOICES
 
     def __post_init__(self):
         def check(name, rng):

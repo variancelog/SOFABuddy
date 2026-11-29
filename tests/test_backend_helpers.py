@@ -202,7 +202,7 @@ class TestMakeSmoother:
         np.testing.assert_allclose(smooth_fn(freqs, mags, out), expected, atol=1e-12)
 
     def test_hybrid_smoother_reports_the_s_of_its_last_call(self, dfhrtf_args):
-        smooth_fn, _ = make_smoother(dfhrtf_args(smoothing="hybrid"))
+        smooth_fn, _ = make_smoother(dfhrtf_args(smoothing="hybrid", hybrid_low_mode="spline"))
         freqs, mags = self._data(8)
         out = np.array([100.0, 1000.0, 5000.0, 12000.0, 19000.0])
         smooth_fn(freqs, mags, out)
@@ -244,7 +244,7 @@ class TestMakeSmoother:
         real_title = plt.title
         monkeypatch.setattr(plt, "title", lambda t, *a, **k: (titles.append(t), real_title(t, *a, **k))[1])
         (tmp_path / "x.sofa").write_bytes(b"")
-        args = dfhrtf_args(smoothing="hybrid", input=str(tmp_path / "x.sofa"),
+        args = dfhrtf_args(smoothing="hybrid", hybrid_low_mode="spline", input=str(tmp_path / "x.sofa"),
                            graph_out=str(tmp_path / "df.png"),
                            graph_stereo_out=str(tmp_path / "st.png"))
         gd.run_dfhrtf(args)

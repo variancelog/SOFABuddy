@@ -432,7 +432,7 @@ def build_parser():
                         help="Hybrid: minimum Huber outlier threshold (dB)")
     parser.add_argument("--hybrid-huber-iter", type=int, default=6,
                         help="Hybrid: IRLS iterations of the HF fit")
-    parser.add_argument("--hybrid-low-mode", default="spline", choices=["spline", "none", "huber"],
+    parser.add_argument("--hybrid-low-mode", default="huber", choices=["spline", "none", "huber"],
                         help="Hybrid: what happens below the crossover: 'spline' (TV-weighted smoothing "
                              "spline), 'none' (the 1/48-octave curve unchanged) or 'huber' (the robust "
                              "HF fit across the whole spectrum; the crossover then has no effect)")

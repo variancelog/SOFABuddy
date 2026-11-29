@@ -512,10 +512,10 @@ class TestSmoothingProfileHandoff:
                 common["hybrid_huber_window"], common["hybrid_huber_delta"],
                 common["hybrid_huber_iter"]) == (6000.0, 0.2, 1.0, 2.0, 3.0, 9.0, 11, 0.2, 3)
 
-    def test_hybrid_low_mode_reaches_the_backend_and_defaults_to_spline(self, spies, tmp_path, monkeypatch):
-        assert self._common(spies, tmp_path, monkeypatch, {"hybrid_low_mode": "huber"})[
-            "hybrid_low_mode"] == "huber"
-        assert self._common(spies, tmp_path, monkeypatch, {})["hybrid_low_mode"] == "spline"
+    def test_hybrid_low_mode_reaches_the_backend_and_defaults_to_huber(self, spies, tmp_path, monkeypatch):
+        assert self._common(spies, tmp_path, monkeypatch, {"hybrid_low_mode": "spline"})[
+            "hybrid_low_mode"] == "spline"
+        assert self._common(spies, tmp_path, monkeypatch, {})["hybrid_low_mode"] == "huber"
 
     def test_reflection_gate_settings_reach_the_backend(self, spies, tmp_path, monkeypatch):
         common = self._common(spies, tmp_path, monkeypatch, {

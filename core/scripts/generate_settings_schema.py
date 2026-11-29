@@ -347,13 +347,14 @@ DESCRIPTIONS: dict[str, str] = {
     ),
     "dfhrtf.advanced.hybrid_low_mode": (
         "Hybrid smoothing: what happens below hybrid_xover_hz. 'spline' (the "
-        "default) is the TV-weighted smoothing spline that bridges narrow "
+        "previous default) is the TV-weighted smoothing spline that bridges narrow "
         "ripple. 'none' leaves the 1/48-octave curve unchanged there. 'huber' "
         "applies the robust high-frequency local cubic fit across the whole "
         "spectrum, so hybrid_xover_hz and its width have no effect. With 'none' "
-        "or 'huber' there is no spline, so the s settings are ignored. Try "
-        "'huber' or 'none' when the reflection gate is on, since it has already "
-        "removed the rig ripple the spline exists to bridge."
+        "or 'huber' there is no spline, so the s settings are ignored. 'huber' (the "
+        "default) suits the reflection gate, which has already removed the rig "
+        "ripple the spline exists to bridge. hybrid_xover_hz, its width, "
+        "hybrid_tv_weight and the s settings only matter in the other modes."
     ),
     "dfhrtf.advanced.reflection_gate": (
         "Reflection gate: remove rig-reflection ripple from the diffuse-field "

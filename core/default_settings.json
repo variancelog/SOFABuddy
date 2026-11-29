@@ -87,7 +87,7 @@
       "hybrid_huber_window": 9,
       "hybrid_huber_delta": 0.12,
       "hybrid_huber_iter": 6,
-      "hybrid_low_mode": "spline",
+      "hybrid_low_mode": "huber",
 
       "reflection_gate": true,
       "reflection_gate_ms": 1.6,
