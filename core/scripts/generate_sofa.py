@@ -23,6 +23,7 @@ from core.geometry_weights import (  # noqa: E402
     calculate_geometric_weights,
 )
 from core.sofa_io import read_sofa_robust  # noqa: E402
+from core.rig_profiles import apply_rig_options  # noqa: E402
 
 # ================= R2 CONFIGURATION =================
 PROCESSING_LENGTH = 2048
@@ -489,6 +490,17 @@ def _finish_master(raw_sofa, prep, target_fs, apply_dfeq, output_path, args):
     sf.write_sofa(output_path, out_sofa)
     print(f"   [+] Saved {os.path.basename(output_path)}")
 
+def read_and_correct(path, args):
+    """Read a source SOFA file and, if the rig options are on, correct its impulse
+    responses in memory at their native sampling rate (before resampling,
+    alignment or LF extension). The file on disk is never modified."""
+    sofa = read_sofa_robust(path)
+    apply_rig_options(sofa, path,
+                      bool(getattr(args, 'rig_correction', False)),
+                      bool(getattr(args, 'hutubs_14k7_repair', False)))
+    return sofa
+
+
 def run_manifest(manifest_path):
     """
     Batch-process multiple SOFA mastering jobs from one JSON manifest:
@@ -523,7 +535,7 @@ def run_manifest(manifest_path):
             if input_path != cached_input:
                 if not os.path.exists(input_path):
                     raise FileNotFoundError(f"Input file missing: {input_path}")
-                cached_sofa = read_sofa_robust(input_path)
+                cached_sofa = read_and_correct(input_path, common_ns)
                 cached_input = input_path
 
             master_sofa(cached_sofa, job["target_fs"], bool(job.get("dfeq", False)),
@@ -591,6 +603,16 @@ def build_parser():
     parser.add_argument("--ild-high-freq", type=float, default=6000.0,
                         help="ILD estimation band high edge in Hz (default: 6000.0).")
 
+    # Measurement-rig correction (core/rig_profiles.py), JSON-only settings
+    # sofa.advanced.rig_correction / hutubs_14k7_repair; on by default.
+    parser.add_argument("--rig-correction", action=argparse.BooleanOptionalAction, default=True,
+                        help="Apply the matching dataset rig-ripple correction profile to the "
+                             "impulse responses before mastering (unmatched files are left alone; "
+                             "default on, --no-rig-correction disables).")
+    parser.add_argument("--hutubs-14k7-repair", action=argparse.BooleanOptionalAction, default=True,
+                        help="Repair the 14.7 kHz defect in HUTUBS-measured files "
+                             "(default on, --no-hutubs-14k7-repair disables).")
+
     # Diagnostics: dump intermediate splice/crop arrays to an .npz. Off by
     # default; no effect on normal or GUI runs.
     parser.add_argument("--debug-dump", type=str, default=None,
@@ -615,7 +637,7 @@ def main():
         print(f"[ERROR] Input file missing: {args.input}")
         sys.exit(1)
 
-    target_sofa = read_sofa_robust(args.input)
+    target_sofa = read_and_correct(args.input, args)
     base_name = os.path.splitext(os.path.basename(args.input))[0]
     targets.append((target_sofa, base_name))
 

@@ -134,6 +134,24 @@ DESCRIPTIONS: dict[str, str] = {
         "Upper edge (Hz) of the frequency band used to estimate the "
         "diffuse-field ILD for correction. Default 6000 Hz."
     ),
+    "sofa.advanced.rig_correction": (
+        "Remove measurement-rig reflection ripple (about 0.5-5 kHz) from the "
+        "impulse responses before mastering, using the shipped correction "
+        "profile of the file's dataset (ARI-B, ARI-C, HUTUBS measured, FABIAN "
+        "measured). The profile is applied only if the file's sampling rate, "
+        "directions, subject code and dataset metadata all match exactly one "
+        "profile; any other file is left untouched. Applied in memory at the "
+        "file's own sampling rate; source files are never modified. The "
+        "corrected responses are 512 samples long, so sofa.hrir_length of 512 "
+        "keeps the full correction below about 1 kHz (256 undoes part of it). "
+        "Default true."
+    ),
+    "sofa.advanced.hutubs_14k7_repair": (
+        "Repair the narrow defect near 14.7 kHz that is present in every "
+        "HUTUBS-measured file (per-subject strength from a shipped model). "
+        "Independent of rig_correction; only HUTUBS-measured files that match "
+        "the shipped profile are touched. Default true."
+    ),
 
     # dfhrtf — surfaced settings
     "dfhrtf.enabled": (

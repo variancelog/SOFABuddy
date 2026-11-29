@@ -188,6 +188,19 @@ def test_reflection_gate_four_way_sync():
     )
 
 
+def test_rig_profile_options_default_on_in_json_and_cli():
+    """The two rig-profile options (sofa.advanced) are on in default_settings.json
+    and in generate_sofa.py's argparse; the sofa_processor fallbacks are checked in
+    test_processors.py. They are not intentional divergences either."""
+    from core.scripts.generate_sofa import build_parser
+    adv = C.load_defaults()["sofa"]["advanced"]
+    cli = vars(build_parser().parse_args([]))
+    for key in ("rig_correction", "hutubs_14k7_repair"):
+        assert adv[key] is True
+        assert cli[key] is True
+        assert key not in _KNOWN_INTENTIONAL_DIVERGENCES["sofa"]
+
+
 def test_smoothing_keys_are_not_listed_as_intentional_divergences():
     """The synced smoothing dests must never be parked in the
     intentional-divergence table."""
@@ -222,6 +235,8 @@ _SOFA_ARG_TO_JSON = {
     "blend_high_oct":    "sofa.advanced.blend_high_oct",
     "ild_low_freq":      "sofa.advanced.ild_low_freq",
     "ild_high_freq":     "sofa.advanced.ild_high_freq",
+    "rig_correction":     "sofa.advanced.rig_correction",
+    "hutubs_14k7_repair": "sofa.advanced.hutubs_14k7_repair",
     # generate_sofa shares the grid-weighting flag with the DFHRTF config section.
     "weighting_mode":    "dfhrtf.weighting_mode",
 }

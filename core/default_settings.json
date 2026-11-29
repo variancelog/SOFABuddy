@@ -27,7 +27,9 @@
       "blend_low_oct": 0.33,
       "blend_high_oct": 1.0,
       "ild_low_freq": 350.0,
-      "ild_high_freq": 3500.0
+      "ild_high_freq": 3500.0,
+      "rig_correction": true,
+      "hutubs_14k7_repair": true
     }
   },
   "dfhrtf": {

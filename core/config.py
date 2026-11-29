@@ -162,6 +162,9 @@ SCHEMA: dict[str, dict] = {
     "sofa.advanced.blend_high_oct":         {"type": float, "min": 0.1, "max": 2.0},
     "sofa.advanced.ild_low_freq":           {"type": float, "min": 20.0,   "max": 1000.0},
     "sofa.advanced.ild_high_freq":          {"type": float, "min": 1000.0, "max": 20000.0},
+    # Measurement-rig correction profiles (core/rig_profiles.py).
+    "sofa.advanced.rig_correction":         {"type": bool},
+    "sofa.advanced.hutubs_14k7_repair":     {"type": bool},
 
     # -- dfhrtf (surfaced settings) --
     "dfhrtf.enabled":             {"type": bool},

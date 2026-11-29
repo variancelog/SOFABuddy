@@ -75,6 +75,10 @@ def process_sofa_exports(config, progress_callback, log_callback, error_callback
             "lf_extend":         bool(sofa_cfg.get('lf_extension', False)),
             "lf_crossover":      float(sofa_cfg.get('xover', 1000.0)),
             "hrir_length":       int(sofa_cfg.get('hrir_length', 256)),
+            # Rig profiles (core/rig_profiles.py); keep defaults in sync with
+            # default_settings.json and generate_sofa.py (test_defaults_parity).
+            "rig_correction":     bool(sofa_adv.get('rig_correction', True)),
+            "hutubs_14k7_repair": bool(sofa_adv.get('hutubs_14k7_repair', True)),
         }
 
         # 2. Build Job List

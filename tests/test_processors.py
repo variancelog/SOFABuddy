@@ -599,3 +599,36 @@ def test_hybrid_s_is_ignored_for_non_hybrid_smoothing():
     from core.plotting import smoothing_display_name
 
     assert smoothing_display_name("Variable", "gaussian", (9.0, 9.0)) == "Variable (Gaussian)"
+
+
+class TestSofaRigProfileHandoff:
+    """sofa.advanced.rig_correction / hutubs_14k7_repair reach generate_sofa.py
+    through the manifest's common section, on when absent."""
+
+    def _common(self, tmp_path, monkeypatch, advanced):
+        seen = {}
+        real = sofa_processor.write_manifest
+
+        def spy(tmp_dir, common, jobs):
+            seen.update(common)
+            return real(tmp_dir, common, jobs)
+
+        monkeypatch.setattr(sofa_processor, "write_manifest", spy)
+        files = touch_inputs(tmp_path, ["a.sofa"])
+        cfg = make_config(files, dfhrtf_enabled=False)
+        cfg["sofa"]["advanced"] = advanced
+        assert sofa_processor.process_sofa_exports(cfg, **Recorder().kwargs) is True
+        return seen
+
+    def test_settings_reach_the_backend(self, tmp_path, monkeypatch):
+        common = self._common(tmp_path, monkeypatch,
+                              {"rig_correction": True, "hutubs_14k7_repair": True})
+        assert common["rig_correction"] is True and common["hutubs_14k7_repair"] is True
+
+    def test_each_option_is_independent(self, tmp_path, monkeypatch):
+        common = self._common(tmp_path, monkeypatch, {"rig_correction": False, "hutubs_14k7_repair": True})
+        assert common["rig_correction"] is False and common["hutubs_14k7_repair"] is True
+
+    def test_missing_settings_fall_back_to_on(self, tmp_path, monkeypatch):
+        common = self._common(tmp_path, monkeypatch, {})
+        assert common["rig_correction"] is True and common["hutubs_14k7_repair"] is True
