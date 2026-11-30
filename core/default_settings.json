@@ -29,7 +29,8 @@
       "ild_low_freq": 350.0,
       "ild_high_freq": 3500.0,
       "rig_correction": true,
-      "hutubs_14k7_repair": true
+      "hutubs_14k7_repair": true,
+      "hrir_reflection_gate": false
     }
   },
   "dfhrtf": {
@@ -88,6 +89,10 @@
       "hybrid_huber_delta": 0.12,
       "hybrid_huber_iter": 6,
       "hybrid_low_mode": "huber",
+      "hybrid_top_smoothing": true,
+      "hybrid_top_start_hz": 14000.0,
+      "hybrid_top_end_hz": 17500.0,
+      "hybrid_top_n": 4.0,
 
       "reflection_gate": true,
       "reflection_gate_ms": 1.6,

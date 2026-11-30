@@ -171,3 +171,15 @@ def test_smoothing_token_replaces_slash(dropdown):
                           ext=".txt")
     assert out == "pp1 %s.txt" % dropdown.replace("/", "-")
     assert "/" not in out
+
+
+@pytest.mark.parametrize("template, expected", [
+    ("{filename} {smoothing}{tilt} {graphtype}", "a weighted"),
+    ("{filename}-{smoothing}{tilt}-{graphtype}", "a-weighted"),
+    ("{filename} {tilt} {smoothing} {graphtype}", "a weighted"),
+    ("{graphtype} {filename} {smoothing}", "weighted a"),
+    ("{smoothing}{tilt}_{filename}", "a"),
+])
+def test_adjacent_dropped_tokens_take_one_separator(template, expected):
+    tokens = {"filename": "a", "graphtype": "weighted", "smoothing": "Hybrid", "tilt": "-1"}
+    assert render_filename(template, tokens, drop={"smoothing", "tilt"}) == expected

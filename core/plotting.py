@@ -60,7 +60,7 @@ def plot_diffuse_field(freqs, val_l, val_r, out_path, tilt,
                        label_r="Right Ear (avg)",
                        smoothing=None, smoothing_window=None):
     """
-    Render a diffuse-field HRTF graph with Left (solid) and Right (dashed) channels
+    Render a diffuse-field HRTF graph with Left (solid) and Right (solid) channels
     and save it to *out_path*.
 
     Styling is intentionally identical to the per-SOFA 'df' graph produced by
@@ -70,9 +70,9 @@ def plot_diffuse_field(freqs, val_l, val_r, out_path, tilt,
     matplotlib.use("Agg")          # must precede pyplot import; safe in worker thread
     import matplotlib.pyplot as plt
 
-    plt.figure(figsize=(10, 6))
+    plt.figure(figsize=(12, 7.2))
     plt.semilogx(freqs, val_l, label=label_l, linewidth=2, alpha=0.8)
-    plt.semilogx(freqs, val_r, label=label_r, linewidth=2, alpha=0.8, linestyle='--')
+    plt.semilogx(freqs, val_r, label=label_r, linewidth=2, alpha=0.8)
     plt.title(f"{title}\n{graph_subtitle(tilt, smoothing, smoothing_window)}")
     plt.xlabel("Frequency (Hz)")
     plt.ylabel("Magnitude (dB)")

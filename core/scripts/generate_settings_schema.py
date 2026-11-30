@@ -153,6 +153,24 @@ DESCRIPTIONS: dict[str, str] = {
         "the shipped profile are touched. Default true."
     ),
 
+    "sofa.advanced.hrir_reflection_gate": (
+        "Per-impulse reflection gate for MEASURED files: each HRIR is cut a "
+        "short time after its own arrival (1.6 ms from 2 kHz up, longer at "
+        "lower frequencies and at the far ear), faded in above about 450 Hz and "
+        "out at 5-6.5 kHz, to remove late measurement-rig reflections from the "
+        "individual impulses; the gate itself changes almost nothing below "
+        "450 Hz or above 6.5 kHz (with LF extension on, the bass is rebuilt "
+        "from the 450-1000 Hz band, which it does change). Applied in memory "
+        "after rig_correction and before any other mastering step. The "
+        "impulses are made 10 ms longer in memory so the correction is never "
+        "cut off abruptly; the mastered file still has exactly the length "
+        "the settings ask for. The output History gets a marker (a file "
+        "carrying it is never gated twice). It cannot tell a rig reflection "
+        "from a real torso/shoulder reflection, so on torso-accurate data it "
+        "removes a few tenths of a dB of real far-ear energy at 0.6-2.5 kHz. "
+        "Do not use on simulated files. Default false."
+    ),
+
     # dfhrtf — surfaced settings
     "dfhrtf.enabled": (
         "Enable the DFHRTF extraction stage. Computes geometry-weighted "
@@ -355,6 +373,29 @@ DESCRIPTIONS: dict[str, str] = {
         "default) suits the reflection gate, which has already removed the rig "
         "ripple the spline exists to bridge. hybrid_xover_hz, its width, "
         "hybrid_tv_weight and the s settings only matter in the other modes."
+    ),
+    "dfhrtf.advanced.hybrid_top_smoothing": (
+        "Hybrid smoothing: top-end regime. Above hybrid_top_start_hz the Hybrid "
+        "curve is crossfaded (raised cosine over log-frequency) into the app's "
+        "wide 1/hybrid_top_n-octave smoothing of the raw spectrum, and above "
+        "hybrid_top_end_hz it is that wide curve. With the defaults this matches "
+        "Variable smoothing above 17.5 kHz, where measurements are unreliable and "
+        "the Hybrid fit is spiky (worst on steep roll-offs such as ARI and SS2). "
+        "Set false for the previous Hybrid output."
+    ),
+    "dfhrtf.advanced.hybrid_top_start_hz": (
+        "Hybrid smoothing: frequency (Hz) where the crossfade into the wide "
+        "top-end smoothing starts; below it Hybrid is unchanged. Must be below "
+        "hybrid_top_end_hz. 5000-20000."
+    ),
+    "dfhrtf.advanced.hybrid_top_end_hz": (
+        "Hybrid smoothing: frequency (Hz) from which the output is exactly the "
+        "wide top-end smoothing. Must be above hybrid_top_start_hz. 5000-20000."
+    ),
+    "dfhrtf.advanced.hybrid_top_n": (
+        "Hybrid smoothing: width of the wide top-end smoothing as an octave "
+        "fraction (4 = 1/4 octave, the Variable default above 17.5 kHz). Higher "
+        "is lighter. 1-48."
     ),
     "dfhrtf.advanced.reflection_gate": (
         "Reflection gate: remove rig-reflection ripple from the diffuse-field "

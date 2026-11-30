@@ -7,7 +7,7 @@ Two distinct contracts live here:
    defaults, `default_settings.json`, the `--var-smooth-profile` /
    `--smoothing-window` / `--smoothing-mean-mode` argparse defaults, and
    `core/dfhrtf_processor.py`'s fallbacks. A GUI run and a bare CLI run must
-   smooth identically. The ten Hybrid-smoothing parameters (`hybrid_*`) are
+   smooth identically. The fourteen Hybrid-smoothing parameters (`hybrid_*`) are
    synced the same way (test_hybrid_smoothing_four_way_sync). (The profile is a list in the JSON and a compact string
    on the CLI, so it is compared as the canonical string.)
 
@@ -46,7 +46,8 @@ _PROCESSOR_PATH = _REPO_ROOT / "core" / "dfhrtf_processor.py"
 _GATE_KEYS = ("", "_ms", "_fade_in_start_hz", "_fade_in_end_hz",
               "_fade_out_start_hz", "_fade_out_end_hz")
 _HYBRID_KEYS = ("xover_hz", "xover_width_oct", "tv_weight", "s_factor", "s_min", "s_max",
-                "huber_window", "huber_delta", "huber_iter", "low_mode")
+                "huber_window", "huber_delta", "huber_iter", "low_mode",
+                "top_smoothing", "top_start_hz", "top_end_hz", "top_n")
 
 
 def _processor_fallbacks():
@@ -148,7 +149,10 @@ def test_hybrid_smoothing_four_way_sync():
             "argparse": cli[name],
             "dfhrtf_processor fallback": fallbacks[name],
         }
-        if len(set(sources.values())) != 1:
+        # a set treats 1 and True as equal; the boolean switch must also agree in type
+        keyed = ({k: (type(v), v) for k, v in sources.items()} if key == "top_smoothing"
+                 else sources)
+        if len(set(keyed.values())) != 1:
             mismatches[name] = sources
     assert not mismatches, (
         "Hybrid-smoothing defaults are out of sync. All four must agree "
@@ -204,6 +208,17 @@ def test_rig_profile_options_default_on_in_json_and_cli():
         assert key not in _KNOWN_INTENTIONAL_DIVERGENCES["sofa"]
 
 
+def test_hrir_reflection_gate_is_off_in_json_and_cli():
+    """The per-HRIR reflection gate is off by default everywhere (the sofa_processor
+    fallback is checked in test_processors.py)."""
+    from core.scripts.generate_sofa import build_parser
+    adv = C.load_defaults()["sofa"]["advanced"]
+    cli = vars(build_parser().parse_args([]))
+    assert adv["hrir_reflection_gate"] is False
+    assert cli["hrir_reflection_gate"] is False
+    assert "hrir_reflection_gate" not in _KNOWN_INTENTIONAL_DIVERGENCES["sofa"]
+
+
 def test_smoothing_keys_are_not_listed_as_intentional_divergences():
     """The synced smoothing dests must never be parked in the
     intentional-divergence table."""
@@ -240,6 +255,7 @@ _SOFA_ARG_TO_JSON = {
     "ild_high_freq":     "sofa.advanced.ild_high_freq",
     "rig_correction":     "sofa.advanced.rig_correction",
     "hutubs_14k7_repair": "sofa.advanced.hutubs_14k7_repair",
+    "hrir_reflection_gate": "sofa.advanced.hrir_reflection_gate",
     # generate_sofa shares the grid-weighting flag with the DFHRTF config section.
     "weighting_mode":    "dfhrtf.weighting_mode",
 }

@@ -281,6 +281,10 @@ def process_dfhrtf_exports(config, progress_callback, log_callback, error_callba
             "hybrid_huber_delta": float(dfhrtf_adv.get('hybrid_huber_delta', 0.12)),
             "hybrid_huber_iter": int(dfhrtf_adv.get('hybrid_huber_iter', 6)),
             "hybrid_low_mode": str(dfhrtf_adv.get('hybrid_low_mode', 'huber')).lower(),
+            "hybrid_top_smoothing": bool(dfhrtf_adv.get('hybrid_top_smoothing', True)),
+            "hybrid_top_start_hz": float(dfhrtf_adv.get('hybrid_top_start_hz', 14000.0)),
+            "hybrid_top_end_hz": float(dfhrtf_adv.get('hybrid_top_end_hz', 17500.0)),
+            "hybrid_top_n": float(dfhrtf_adv.get('hybrid_top_n', 4.0)),
             # Reflection gate (keep in sync: test_reflection_gate_four_way_sync)
             "reflection_gate": bool(dfhrtf_adv.get('reflection_gate', True)),
             "reflection_gate_ms": float(dfhrtf_adv.get('reflection_gate_ms', 1.6)),
@@ -367,6 +371,7 @@ def process_dfhrtf_exports(config, progress_callback, log_callback, error_callba
                         {"filename": base_name, "folder": folder_name,
                          "tilt": tilt_str, "smoothing": smoothing_str,
                          "graphtype": "weighted"},
+                        drop=frozenset({"smoothing", "tilt"}),
                     )
 
                     # Fallback: if {graphtype} wasn't used in the template, append '_weighted'

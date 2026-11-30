@@ -79,6 +79,8 @@ def process_sofa_exports(config, progress_callback, log_callback, error_callback
             # default_settings.json and generate_sofa.py (test_defaults_parity).
             "rig_correction":     bool(sofa_adv.get('rig_correction', True)),
             "hutubs_14k7_repair": bool(sofa_adv.get('hutubs_14k7_repair', True)),
+            # Per-HRIR reflection gate (core/hrir_gate.py); off by default.
+            "hrir_reflection_gate": bool(sofa_adv.get('hrir_reflection_gate', False)),
         }
 
         # 2. Build Job List

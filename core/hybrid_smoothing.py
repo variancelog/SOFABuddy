@@ -31,7 +31,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from core.smoothing import BAND_LIMIT_HZ, fixed_smooth, generate_fractional_octave_frequencies
+from core.smoothing import (
+    BAND_LIMIT_HZ, PROFILE_N_RANGE, fixed_smooth, generate_fractional_octave_frequencies,
+    smooth_spectrum,
+)
 
 # -- Algorithm constants not exposed as settings ------------------------------
 CANONICAL_PPO = 48.0          # internal grid: 1/48 octave
@@ -54,6 +57,9 @@ HUBER_ITER_RANGE = (1, 20)
 # original behaviour), "none" (the stage-0 1/48-octave curve unchanged) or
 # "huber" (the HF robust local cubic across the whole spectrum).
 LOW_MODE_CHOICES = ("spline", "none", "huber")
+# Top-end regime: start/end of the crossfade into the wide smoother, and its 1/n width.
+TOP_FREQ_RANGE = (5000.0, 20000.0)
+TOP_N_RANGE = PROFILE_N_RANGE
 
 
 @dataclass(frozen=True)
@@ -75,6 +81,14 @@ class HybridParams:
     huber_delta: float = 0.12
     huber_iter: int = 6
     low_mode: str = "huber"       # see LOW_MODE_CHOICES
+    # Top-end regime (hybrid_smooth() only): from top_start_hz (weight 0) to top_end_hz
+    # (weight 1) the result is raised-cosine crossfaded in log-frequency into the app's
+    # 1/top_n-octave smoothing of the raw spectrum, which is what Variable mode gives
+    # above 17.5 kHz with its default profile.
+    top_smoothing: bool = True
+    top_start_hz: float = 14000.0
+    top_end_hz: float = 17500.0
+    top_n: float = 4.0            # 1/top_n octave
 
     def __post_init__(self):
         def check(name, rng):
@@ -106,6 +120,14 @@ class HybridParams:
         if self.low_mode not in LOW_MODE_CHOICES:
             raise ValueError(
                 f"low_mode must be one of {list(LOW_MODE_CHOICES)}, got {self.low_mode!r}")
+        if not isinstance(self.top_smoothing, bool):
+            raise ValueError(f"top_smoothing must be a boolean, got {self.top_smoothing!r}")
+        check("top_start_hz", TOP_FREQ_RANGE)
+        check("top_end_hz", TOP_FREQ_RANGE)
+        check("top_n", TOP_N_RANGE)
+        if self.top_start_hz >= self.top_end_hz:
+            raise ValueError(
+                f"top_start_hz ({self.top_start_hz!r}) must be below top_end_hz ({self.top_end_hz!r})")
 
 
 # -- 1-D total-variation denoising (port of skimage's Chambolle) --------------
@@ -319,6 +341,14 @@ def smooth_option4(freqs, mag_db, params=None, canonical_ppo=CANONICAL_PPO,
 
 # -- App entry point ----------------------------------------------------------
 
+def top_end_weight(freqs, start_hz, end_hz):
+    """Raised-cosine weight over log-frequency: 0 at and below start_hz, 1 at and
+    above end_hz, with zero slope at both ends (no step, no kink)."""
+    t = np.clip((np.log2(freqs) - np.log2(start_hz)) / (np.log2(end_hz) - np.log2(start_hz)),
+                0.0, 1.0)
+    return 0.5 - 0.5 * np.cos(np.pi * t)
+
+
 def hybrid_smooth(freqs, mag_db, params, out_freqs, mean_mode="power",
                   window="gaussian", f_max=BAND_LIMIT_HZ, return_s=False):
     """Hybrid smoothing of a raw spectrum, evaluated at out_freqs.
@@ -333,6 +363,11 @@ def hybrid_smooth(freqs, mag_db, params, out_freqs, mean_mode="power",
     the result does not depend on absolute level (the reference was validated
     on curves normalised to 0 dB at 1 kHz, and a 3-point median with zero
     padding would otherwise make the top-edge fit level dependent).
+
+    With params.top_smoothing (the default) the top end is replaced by the wide
+    1/top_n-octave smoothing of the raw spectrum, crossfaded in between
+    top_start_hz and top_end_hz (see HybridParams); the 1/48-octave grid below
+    top_start_hz is untouched, and top_smoothing=False restores the old output.
 
     The spline smoothness s is chosen for this curve alone (adaptive_spline_s);
     with return_s=True the result is (smoothed, s_used), s_used being None when
@@ -349,6 +384,19 @@ def hybrid_smooth(freqs, mag_db, params, out_freqs, mean_mode="power",
     ref = y0[int(np.argmin(np.abs(canon - LEVEL_REF_HZ)))]
     y, s_used = smooth_option4(canon, y0 - ref, params, return_s=True)
     y = y + ref
+
+    if params.top_smoothing:
+        # Top-end regime: above top_end_hz the output is the app's wide smoothing of the
+        # raw spectrum (the same smoother, mean_mode, window and f_max as stage 0, so
+        # this equals Variable mode's top end when n matches), crossfaded in from
+        # top_start_hz. Blended in absolute dB, which is the same as blending relative
+        # to the 1 kHz level since both curves share it.
+        w = top_end_weight(canon, params.top_start_hz, params.top_end_hz)
+        top = w > 0.0
+        if np.any(top):
+            wide = smooth_spectrum(freqs, mag_db, canon[top], 1.0 / params.top_n,
+                                   mean_mode, f_max, window)
+            y[top] = (1.0 - w[top]) * y[top] + w[top] * wide
 
     log_c = np.log2(canon)
     x = np.clip(np.log2(out_freqs), log_c[0], log_c[-1])

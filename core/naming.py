@@ -35,14 +35,20 @@ _SEPARATORS = "_\\- "
 _TOKEN_RE = re.compile(r"\{([^{}]*)\}")
 
 
-def _drop_token(text, name):
-    """Remove every ``{name}`` occurrence plus one adjacent separator, if any.
+def _drop_tokens(text, names):
+    """Remove every occurrence of the ``{name}`` tokens plus one adjacent
+    separator, if any.
 
     A preceding separator is preferred over a trailing one, so
     ``"{filename}_{algo}_x"`` renders as ``"{filename}_x"`` rather than
-    ``"{filename}__x"``.
+    ``"{filename}__x"``. Dropped tokens that touch each other count as one
+    unit and take one separator between them, so ``"{a} {x}{y} {b}"`` with x
+    and y dropped renders as ``"{a} {b}"``, not ``"{a}{b}"``.
     """
-    token = re.escape("{" + name + "}")
+    names = sorted(names)
+    if not names:
+        return text
+    token = "(?:" + "|".join(re.escape("{" + n + "}") for n in names) + ")+"
     pattern = re.compile(
         "[" + _SEPARATORS + "]" + token   # separator + token
         + "|" + token + "[" + _SEPARATORS + "]"  # token + separator
@@ -69,10 +75,8 @@ def render_filename(template, tokens, *, ext=None, drop=frozenset()):
     Returns:
         The rendered filename (no directory component).
     """
-    result = template
-
-    for name in drop:
-        result = _drop_token(result, name)
+    drop = frozenset(drop)
+    result = _drop_tokens(template, drop)
 
     def _sub(match):
         name = match.group(1)

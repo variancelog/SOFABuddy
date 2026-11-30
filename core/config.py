@@ -165,6 +165,7 @@ SCHEMA: dict[str, dict] = {
     # Measurement-rig correction profiles (core/rig_profiles.py).
     "sofa.advanced.rig_correction":         {"type": bool},
     "sofa.advanced.hutubs_14k7_repair":     {"type": bool},
+    "sofa.advanced.hrir_reflection_gate":   {"type": bool},
 
     # -- dfhrtf (surfaced settings) --
     "dfhrtf.enabled":             {"type": bool},
@@ -228,6 +229,10 @@ SCHEMA: dict[str, dict] = {
     "dfhrtf.advanced.hybrid_huber_delta":           {"type": float, "min": 0.05, "max": 0.30},
     "dfhrtf.advanced.hybrid_huber_iter":            {"type": int,   "min": 1, "max": 20},
     "dfhrtf.advanced.hybrid_low_mode":              {"type": str,   "choices": ["spline", "none", "huber"]},
+    "dfhrtf.advanced.hybrid_top_smoothing":         {"type": bool},
+    "dfhrtf.advanced.hybrid_top_start_hz":          {"type": float, "min": 5000.0, "max": 20000.0},
+    "dfhrtf.advanced.hybrid_top_end_hz":            {"type": float, "min": 5000.0, "max": 20000.0},
+    "dfhrtf.advanced.hybrid_top_n":                 {"type": float, "min": 1.0, "max": 48.0},
 
     # Reflection gate (core/reflection_gate.py); ranges mirror ReflectionGateParams.
     "dfhrtf.advanced.reflection_gate":                    {"type": bool},
@@ -432,6 +437,16 @@ def validate(cfg: dict, notices: list | None = None) -> tuple:
             f"Config: 'dfhrtf.advanced.hybrid_s_min' = {s_lo} exceeds "
             f"'dfhrtf.advanced.hybrid_s_max' = {s_hi}, both reverted to defaults.")
         for key in ("hybrid_s_min", "hybrid_s_max"):
+            _set_nested(cfg, f"dfhrtf.advanced.{key}", _get_nested(defaults, f"dfhrtf.advanced.{key}")[0])
+
+    # hybrid_top_start_hz must be below hybrid_top_end_hz; same repair as above.
+    t_lo, lo_found = _get_nested(cfg, "dfhrtf.advanced.hybrid_top_start_hz")
+    t_hi, hi_found = _get_nested(cfg, "dfhrtf.advanced.hybrid_top_end_hz")
+    if lo_found and hi_found and t_lo >= t_hi:
+        warnings.append(
+            f"Config: 'dfhrtf.advanced.hybrid_top_start_hz' = {t_lo} is not below "
+            f"'dfhrtf.advanced.hybrid_top_end_hz' = {t_hi}, both reverted to defaults.")
+        for key in ("hybrid_top_start_hz", "hybrid_top_end_hz"):
             _set_nested(cfg, f"dfhrtf.advanced.{key}", _get_nested(defaults, f"dfhrtf.advanced.{key}")[0])
 
     # Reflection-gate fade edges must be ordered (start < end for each fade,

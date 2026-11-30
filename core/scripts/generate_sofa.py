@@ -24,6 +24,7 @@ from core.geometry_weights import (  # noqa: E402
 )
 from core.sofa_io import read_sofa_robust  # noqa: E402
 from core.rig_profiles import apply_rig_options  # noqa: E402
+from core.hrir_gate import HISTORY_TAG as HRIR_GATE_HISTORY_TAG, apply_hrir_gate_option  # noqa: E402
 
 # ================= R2 CONFIGURATION =================
 PROCESSING_LENGTH = 2048
@@ -140,7 +141,20 @@ def _prepare_master(raw_sofa, target_fs, args):
         hrirs = np.pad(hrirs, ((0,0), (0,0), (0, pad_amt)), mode='constant')
         N = processing_length
     elif N > processing_length:
-        hrirs = hrirs[:, :, :processing_length]
+        if (getattr(args, 'hrir_reflection_gate', False)
+                and HRIR_GATE_HISTORY_TAG in str(getattr(raw_sofa, 'GLOBAL_History', '') or '')):
+            # The HRIR reflection gate lengthened the responses so its correction can
+            # ring out. Cutting that correction off abruptly here would splash energy
+            # into the nearly empty top band, which DFEQ then amplifies into a late
+            # burst, so fade the last millisecond before the cut.
+            n_fade = max(8, min(processing_length // 4, int(round(0.001 * target_fs))))
+            fade = 0.5 * (1.0 + np.cos(np.pi * (np.arange(n_fade) + 0.5) / n_fade))
+            hrirs = hrirs[:, :, :processing_length].copy()
+            hrirs[:, :, -n_fade:] *= fade
+            print(f"   [Gate] Processing length ({processing_length}) is shorter than the gated "
+                  f"responses ({N}); faded the cut. Raise sofa.advanced.processing_length for the full effect.")
+        else:
+            hrirs = hrirs[:, :, :processing_length]
         N = processing_length
 
     # 3. Global Impulse Alignment & Radius Harmonization
@@ -498,6 +512,9 @@ def read_and_correct(path, args):
     apply_rig_options(sofa, path,
                       bool(getattr(args, 'rig_correction', False)),
                       bool(getattr(args, 'hutubs_14k7_repair', False)))
+    # Per-HRIR reflection gate (core/hrir_gate.py): after rig correction, on the
+    # measured impulses, before everything else. Off by default.
+    apply_hrir_gate_option(sofa, bool(getattr(args, 'hrir_reflection_gate', False)))
     return sofa
 
 
@@ -612,6 +629,12 @@ def build_parser():
     parser.add_argument("--hutubs-14k7-repair", action=argparse.BooleanOptionalAction, default=True,
                         help="Repair the 14.7 kHz defect in HUTUBS-measured files "
                              "(default on, --no-hutubs-14k7-repair disables).")
+
+    # Per-HRIR reflection gate (core/hrir_gate.py), JSON-only setting
+    # sofa.advanced.hrir_reflection_gate; OFF by default, measured files only.
+    parser.add_argument("--hrir-reflection-gate", action=argparse.BooleanOptionalAction, default=False,
+                        help="Gate each impulse response after its own onset to remove late rig "
+                             "reflections (measured files only; default off).")
 
     # Diagnostics: dump intermediate splice/crop arrays to an .npz. Off by
     # default; no effect on normal or GUI runs.

@@ -407,8 +407,28 @@ class TestDfhrtfInputResolution:
         assert names["text_out_r"] == f"a R {expected}.txt"
         assert names["text_out_avg"] == f"a avg {expected}.txt"
         assert names["graph_out"] == f"df a {expected}.png"
-        assert names["graph_weighted_out"] == f"weighted a {expected}.png"
+        assert names["graph_weighted_out"] == "weighted a.png"
         assert not any("{" in n for n in names.values())
+
+    @pytest.mark.parametrize("template, expected", [
+        ("{graphtype} {filename} {smoothing}", "weighted a.png"),
+        ("{filename} {tilt} {smoothing}", "a_weighted.png"),
+        ("{smoothing}-{tilt} {graphtype} {filename}", "weighted a.png"),
+    ])
+    def test_weighted_grid_name_drops_smoothing_and_tilt(self, spies, tmp_path,
+                                                         template, expected):
+        files = touch_inputs(tmp_path, ["a.sofa"])
+        cfg = make_config(files, sofa_enabled=False)
+        cfg["dfhrtf"].update({
+            "dfhrtf_graphs": False,
+            "weighted_grid": True,
+            "graph_filename": template,
+        })
+        rec = Recorder()
+
+        assert dfhrtf_processor.process_dfhrtf_exports(cfg, **rec.kwargs) is True
+        job = spies["dfhrtf"].jobs[0]
+        assert os.path.basename(job["graph_weighted_out"]) == expected
 
     def test_global_average_names_carry_smoothing(self, spies, tmp_path, monkeypatch):
         files = touch_inputs(tmp_path, ["a.sofa"])
@@ -647,3 +667,18 @@ class TestSofaRigProfileHandoff:
     def test_missing_settings_fall_back_to_on(self, tmp_path, monkeypatch):
         common = self._common(tmp_path, monkeypatch, {})
         assert common["rig_correction"] is True and common["hutubs_14k7_repair"] is True
+
+
+class TestSofaHrirGateHandoff(TestSofaRigProfileHandoff):
+    """sofa.advanced.hrir_reflection_gate reaches generate_sofa.py through the manifest's
+    common section, off when absent."""
+
+    def test_setting_reaches_the_backend(self, tmp_path, monkeypatch):
+        assert self._common(tmp_path, monkeypatch, {"hrir_reflection_gate": True})["hrir_reflection_gate"] is True
+        assert self._common(tmp_path, monkeypatch, {"hrir_reflection_gate": False})["hrir_reflection_gate"] is False
+
+    def test_missing_setting_falls_back_to_off(self, tmp_path, monkeypatch):
+        assert self._common(tmp_path, monkeypatch, {})["hrir_reflection_gate"] is False
+
+    test_each_option_is_independent = None          # inherited rig tests are not repeated
+    test_missing_settings_fall_back_to_on = None

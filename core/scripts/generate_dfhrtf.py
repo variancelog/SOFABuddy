@@ -175,6 +175,10 @@ def hybrid_params_from_args(args):
         huber_delta=args.hybrid_huber_delta,
         huber_iter=args.hybrid_huber_iter,
         low_mode=args.hybrid_low_mode,
+        top_smoothing=args.hybrid_top_smoothing,
+        top_start_hz=args.hybrid_top_start_hz,
+        top_end_hz=args.hybrid_top_end_hz,
+        top_n=args.hybrid_top_n,
     )
 
 def reflection_gate_params_from_args(args):
@@ -436,6 +440,15 @@ def build_parser():
                         help="Hybrid: what happens below the crossover: 'spline' (TV-weighted smoothing "
                              "spline), 'none' (the 1/48-octave curve unchanged) or 'huber' (the robust "
                              "HF fit across the whole spectrum; the crossover then has no effect)")
+    parser.add_argument("--hybrid-top-smoothing", action=argparse.BooleanOptionalAction, default=True,
+                        help="Hybrid: crossfade into wide 1/n-octave smoothing of the raw spectrum at the "
+                             "top end (default on; --no-hybrid-top-smoothing disables)")
+    parser.add_argument("--hybrid-top-start-hz", type=float, default=14000.0,
+                        help="Hybrid top end: the crossfade into the wide smoothing starts here (Hz)")
+    parser.add_argument("--hybrid-top-end-hz", type=float, default=17500.0,
+                        help="Hybrid top end: from here up the output is the wide smoothing (Hz)")
+    parser.add_argument("--hybrid-top-n", type=float, default=4.0,
+                        help="Hybrid top end: the wide smoothing is 1/N octave")
 
     # Reflection gate (applied to the diffuse-field spectrum before smoothing);
     # see core/reflection_gate.py
@@ -632,9 +645,9 @@ def run_dfhrtf(args):
     # 7. Generate Plot
     if args.graph_out:
         plt = _get_pyplot()
-        plt.figure(figsize=(10, 6))
+        plt.figure(figsize=(12, 7.2))
         plt.semilogx(target_freqs, val_l, label='Left Ear', linewidth=2, alpha=0.8)
-        plt.semilogx(target_freqs, val_r, label='Right Ear', linewidth=2, alpha=0.8, linestyle='--')
+        plt.semilogx(target_freqs, val_r, label='Right Ear', linewidth=2, alpha=0.8)
 
         title_str = f"Diffuse Field HRTF (Normalized)\n{graph_subtitle(args.tilt, args.smoothing, args.smoothing_window, df_hybrid_s, gate_ms, hybrid_low_mode)}"
         plt.title(title_str)
@@ -708,9 +721,9 @@ def run_dfhrtf(args):
             
         # Plot
         plt = _get_pyplot()
-        plt.figure(figsize=(10, 6))
+        plt.figure(figsize=(12, 7.2))
         plt.semilogx(target_freqs, val_30L, label='Left Ear (+30°)', linewidth=2, alpha=0.8)
-        plt.semilogx(target_freqs, val_30R, label='Right Ear (-30°)', linewidth=2, alpha=0.8, linestyle='--')
+        plt.semilogx(target_freqs, val_30R, label='Right Ear (-30°)', linewidth=2, alpha=0.8)
         
         title_str = f"Stereo Response (+/-30°)\n{graph_subtitle(args.tilt, args.smoothing, args.smoothing_window, stereo_hybrid_s, hybrid_low_mode=hybrid_low_mode)}"
         plt.title(title_str)

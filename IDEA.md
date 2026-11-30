@@ -40,6 +40,11 @@
   - Plus add post-proc filenaming row. (Average filenames exist but are JSON-only for now: `dfhrtf.avg_filename`, `dfhrtf.per_sofa_avg_filename`.)
 - Should DFHRTF be just DFHRTF Text, while Graphs can go on a separate page.
 
+## SOFA mastering: per-impulse reflection gate (maybe test later)
+Follow-ups to the optional per-impulse reflection gate (off by default, measured files only). Shipped settings: gate 1.6 ms from 2 kHz up, 2.2 ms at 1.2 kHz, 3.0 ms at 640 Hz and below, growing to 2.4 ms at the far ear, fade-out 5.0-6.5 kHz, with the onset/energy guard.
+- Far-ear gate length 3.0 ms instead of 2.4 ms. On the earlier gate law, 3.0 ms halved the change to the FABIAN simulation's far ear but also cut the per-direction cleaning of measured files (88% -> 52% of the plain 1.6 ms gate's). Not yet tried on the shipped gate law.
+- Higher fade-in start (e.g. 650-1000 Hz instead of about 450 Hz). Trades ARI's 600-1100 Hz ripple cleaning against the change to real late sound in FABIAN at 0.6-1.1 kHz, which is where the two overlap.
+
 ## Bugs
 - **DONE** - DHFRTF text and graph outputs align l/r magnitude at exactly 1kHz, which loses the real l/r magnitude relation.
 - **DONE** - Why is dfhrtf_processor.py not referenced by generate_sofa.py? The dfhrtf_processor is supposed to the "source of truth" for dfhrtf determination but they appear to be separate still.

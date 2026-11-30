@@ -104,7 +104,8 @@ def test_app_entry_point_matches_reference_end_to_end(fx):
     looser tolerance (0.0484 dB measured: FITPACK knot selection is discrete, so
     sub-millidB input differences move the spline a few hundredths of a dB)."""
     # s_min == s_max pins the adaptive s to the reference's 6.5.
-    pinned = HybridParams(**REFERENCE_PARAMS, s_min=6.5, s_max=6.5, low_mode="spline")
+    pinned = HybridParams(**REFERENCE_PARAMS, s_min=6.5, s_max=6.5, low_mode="spline",
+                          top_smoothing=False)   # the reference has no top-end regime
     out = hybrid_smooth(fx["e2e_raw_freqs"], fx["e2e_raw_mags"], pinned, GRID)
     out = out - out[_bin(1000.0)]
     assert out.shape == GRID.shape
@@ -579,3 +580,131 @@ def test_one_bin_glitch_at_3k4_is_rejected_by_huber_and_untouched_by_none():
 def test_invalid_low_mode_is_rejected(bad):
     with pytest.raises(ValueError):
         HybridParams(low_mode=bad)
+
+
+# --------------------------------------------------------------------------- #
+# Top-end regime (hybrid_smooth only)
+# --------------------------------------------------------------------------- #
+OFF = HybridParams(top_smoothing=False)
+ON = HybridParams()          # top_smoothing on: 14 kHz -> 17.5 kHz, 1/4 octave
+
+
+def _steep_raw(seed=11):
+    """A raw FFT-like spectrum with a steep roll-off from 16 kHz and spiky data above
+    17.5 kHz (ARI/SS2-like)."""
+    f = np.fft.rfftfreq(16384, 1 / 48000.0)[1:]
+    rng = np.random.default_rng(seed)
+    m = -np.where(f > 16000.0, 40.0 * np.log2(np.maximum(f, 1.0) / 16000.0), 0.0)
+    m = m + 3.0 * np.exp(-(np.log2(f / 3000.0) / 0.6) ** 2)
+    m = m + np.where(f > 17500.0, rng.normal(0.0, 1.5, f.size), rng.normal(0.0, 0.05, f.size))
+    return f, m
+
+
+def test_top_end_below_start_is_bit_identical_to_the_old_path():
+    f, m = _steep_raw()
+    new, old = hybrid_smooth(f, m, ON, GRID), hybrid_smooth(f, m, OFF, GRID)
+    below = GRID <= ON.top_start_hz
+    assert np.array_equal(new[below], old[below])
+    assert not np.array_equal(new, old)
+
+
+def test_top_end_disabled_is_the_old_output():
+    """top_smoothing=False never touches the top end: it equals the output before
+    the regime existed (Option 4 on the stage-0 curve, PCHIP back to the grid)."""
+    f, m = _steep_raw()
+    canon = GRID
+    y0 = fixed_smooth(f, m, 48.0, canon)
+    ref = y0[_bin(1000.0)]
+    expected = smooth_option4(canon, y0 - ref, OFF) + ref
+    assert np.array_equal(hybrid_smooth(f, m, OFF, GRID), expected)
+
+
+def test_top_end_above_end_hz_equals_the_wide_smoothed_curve():
+    from core.smoothing import fixed_smooth as fs
+    f, m = _steep_raw()
+    out = hybrid_smooth(f, m, ON, GRID)
+    wide = fs(f, m, ON.top_n, GRID)
+    hi = GRID >= ON.top_end_hz
+    np.testing.assert_allclose(out[hi], wide[hi], rtol=0, atol=1e-9)
+
+
+def test_top_end_honours_window_and_mean_mode_of_stage_zero():
+    from core.smoothing import fixed_smooth as fs
+    f, m = _steep_raw()
+    out = hybrid_smooth(f, m, ON, GRID, mean_mode="db", window="flat")
+    wide = fs(f, m, ON.top_n, GRID, mean_mode="db", window="flat")
+    hi = GRID >= ON.top_end_hz
+    np.testing.assert_allclose(out[hi], wide[hi], rtol=0, atol=1e-9)
+
+
+def test_top_end_matches_variable_mode_above_17k5_with_the_default_profile():
+    from core.smoothing import SmoothingParams, variable_smooth
+    f, m = _steep_raw()
+    out = hybrid_smooth(f, m, ON, GRID)
+    var = variable_smooth(f, m, SmoothingParams(), GRID)
+    hi = GRID >= 17500.0
+    np.testing.assert_allclose(out[hi], var[hi], rtol=0, atol=1e-9)
+
+
+def test_top_end_transition_is_monotone_and_has_no_step():
+    from core.hybrid_smoothing import top_end_weight
+    w = top_end_weight(GRID, ON.top_start_hz, ON.top_end_hz)
+    assert w[GRID <= ON.top_start_hz].max() == 0.0
+    assert w[GRID >= ON.top_end_hz].min() == 1.0
+    assert np.all(np.diff(w) >= 0.0)
+    assert np.diff(w).max() < 0.12          # peak slope pi/2 per ~15 bins; a step would be ~1
+    mid = (GRID > ON.top_start_hz) & (GRID < ON.top_end_hz)
+    assert np.all((w[mid] > 0.0) & (w[mid] < 1.0))
+
+
+def test_top_end_blend_is_a_convex_combination_in_db():
+    """Inside the crossfade the output lies between the old Hybrid curve and the wide curve."""
+    from core.smoothing import fixed_smooth as fs
+    f, m = _steep_raw()
+    out, old = hybrid_smooth(f, m, ON, GRID), hybrid_smooth(f, m, OFF, GRID)
+    wide = fs(f, m, ON.top_n, GRID)
+    mid = (GRID > ON.top_start_hz) & (GRID < ON.top_end_hz)
+    lo, hi = np.minimum(old, wide)[mid], np.maximum(old, wide)[mid]
+    assert np.all(out[mid] >= lo - 1e-9) and np.all(out[mid] <= hi + 1e-9)
+
+
+def test_top_end_is_level_invariant():
+    f, m = _steep_raw()
+    base = hybrid_smooth(f, m, ON, GRID)
+    np.testing.assert_allclose(hybrid_smooth(f, m + 25.0, ON, GRID), base + 25.0, rtol=0, atol=1e-6)
+
+
+def test_top_end_makes_a_spiky_top_smoother():
+    f, m = _steep_raw()
+    hi = (GRID >= 17500.0) & (GRID <= 20000.0)
+
+    def rough(y):
+        return float(np.sqrt(np.mean(np.diff(y[hi], 2) ** 2)))
+
+    assert rough(hybrid_smooth(f, m, ON, GRID)) < 0.5 * rough(hybrid_smooth(f, m, OFF, GRID))
+
+
+def test_top_end_handles_a_coarser_output_grid():
+    f, m = _steep_raw()
+    out24 = generate_fractional_octave_frequencies(20.0, 20000.0, 24)
+    sub = hybrid_smooth(f, m, ON, out24)
+    full = hybrid_smooth(f, m, ON, GRID)
+    ref = np.interp(np.log2(out24[:-2]), np.log2(GRID), full)
+    assert np.all(np.isfinite(sub)) and np.abs(sub[:-2] - ref).max() < 0.5
+
+
+@pytest.mark.parametrize("kw", [
+    {"top_start_hz": 17500.0}, {"top_start_hz": 18000.0},        # start must be below end
+    {"top_start_hz": 4000.0}, {"top_end_hz": 21000.0},
+    {"top_n": 0.0}, {"top_n": -4.0}, {"top_n": 49.0}, {"top_n": float("nan")},
+    {"top_smoothing": 1}, {"top_smoothing": "yes"}, {"top_smoothing": None},
+])
+def test_invalid_top_end_params_are_rejected(kw):
+    with pytest.raises(ValueError):
+        HybridParams(**kw)
+
+
+def test_top_end_settings_are_validated_by_the_config_schema():
+    d = C.load_defaults()["dfhrtf"]["advanced"]
+    assert d["hybrid_top_smoothing"] is True
+    assert (d["hybrid_top_start_hz"], d["hybrid_top_end_hz"], d["hybrid_top_n"]) == (14000.0, 17500.0, 4.0)
