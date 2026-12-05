@@ -690,8 +690,8 @@ class DfhrtfTab(QWidget):
         self.layout.setContentsMargins(0, 10, 0, 0)
         self.layout.setSpacing(0)
 
-        self.btn_enable = FlameToggleButton("DHRTF Outputs")
-        self.btn_enable.setToolTip("<p>Enables DHRTF outputs. At least one text output or one graph output must be selected. NOTE: If SOFA outputs are enabled, source SOFA for DFHRTF outpus the processed SOFA files; otherwise, source is imported SOFA files on Files tab.</p>")
+        self.btn_enable = FlameToggleButton("DFHRTF Outputs")
+        self.btn_enable.setToolTip("<p>Enables DFHRTF outputs. At least one text output or one graph output must be selected. NOTE: If SOFA outputs are enabled, DFHRTF analyses the SOFA files mastered in the same batch; otherwise, it analyses the SOFA files imported on the Files tab.</p>")
         self.btn_enable.toggled.connect(self._on_enable_toggled)
         self.layout.addWidget(self.btn_enable)
 
