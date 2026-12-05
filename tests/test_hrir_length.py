@@ -82,26 +82,65 @@ def _run(spies, tmp_path, monkeypatch, **sofa_over):
     return seen
 
 
+def _jobs(seen):
+    return [j for _, jobs in seen for j in jobs]
+
+
 def test_auto_passes_512_for_48k_and_1024_for_96k(spies, tmp_path, monkeypatch):
     seen = _run(spies, tmp_path, monkeypatch, hrir_length_mode="Auto", hrir_length=256)
-    by_fs = {}
-    for common, jobs in seen:
-        for j in jobs:
-            by_fs[j["target_fs"]] = common["hrir_length"]
+    by_fs = {j["target_fs"]: j["hrir_length"] for j in _jobs(seen)}
     assert by_fs == {48000: 512, 96000: 1024}
-    assert all(c["processing_length"] >= c["hrir_length"] for c, _ in seen)
+    assert all(j["processing_length"] >= j["hrir_length"] for j in _jobs(seen))
+    # both lengths travel in one manifest; 'common' keeps the base values
+    assert len(seen) == 1
+    assert seen[0][0]["processing_length"] == 2048
 
 
 def test_manual_passes_the_manual_value_for_every_rate(spies, tmp_path, monkeypatch):
     seen = _run(spies, tmp_path, monkeypatch, hrir_length_mode="Manual", hrir_length=384)
-    assert {c["hrir_length"] for c, _ in seen} == {384}
-    assert len(seen) == 1       # one length: same chunking as before
+    assert {j["hrir_length"] for j in _jobs(seen)} == {384}
+    assert len(seen) == 1
 
 
 def test_length_above_processing_length_raises_it(spies, tmp_path, monkeypatch):
     seen = _run(spies, tmp_path, monkeypatch, hrir_length_mode="Manual", hrir_length=1024,
                 advanced={"processing_length": 512})
-    assert all(c["processing_length"] == 1024 for c, _ in seen)
+    assert all(j["processing_length"] == 1024 for j in _jobs(seen))
+    assert seen[0][0]["processing_length"] == 512
+
+
+def test_auto_mixed_rates_read_each_input_once_per_chunk(spies, tmp_path, monkeypatch):
+    """Auto + 48k/96k used to chunk each length separately, so every input was
+    read twice. Feed the real manifests to run_manifest and count the reads."""
+    from core.scripts import generate_sofa as gs
+    seen = []
+    real = sofa_processor.write_manifest
+    monkeypatch.setattr(sofa_processor, "write_manifest",
+                        lambda d, c, j: (seen.append((c, j)), real(d, c, j))[1])
+    files = touch_inputs(tmp_path, ["a.sofa", "b.sofa", "c.sofa"])
+    cfg = make_config(files, samplerates=(44100, 48000, 96000), dfeq=True)
+    cfg["sofa"].update(hrir_length_mode="Auto")
+    cfg["processing"]["chunk_size"] = 64
+    rec = Recorder()
+    assert sofa_processor.process_sofa_exports(cfg, **rec.kwargs) is True
+    assert rec.logged("HRIR length 512, 1024.")
+
+    reads, calls = [], []
+    monkeypatch.setattr(gs, "read_and_correct", lambda path, args: reads.append(path) or object())
+    monkeypatch.setattr(gs, "master_sofa", lambda raw, fs, dfeq, out, args, _prep_cache=None:
+                        calls.append((fs, args)))
+    for i, (common, jobs) in enumerate(seen):
+        m = tmp_path / f"m{i}.json"
+        m.write_text(json.dumps({"common": common, "jobs": jobs}), encoding="utf-8")
+        assert gs.run_manifest(str(m)) == 0
+    assert len(seen) == 1                   # 18 jobs, chunk size 64: one chunk
+    assert sorted(reads) == sorted(files)   # so one read per input
+    assert len(calls) == 3 * 3 * 2
+    for fs, args in calls:
+        assert args.hrir_length == (1024 if fs == 96000 else 512)
+        assert args.processing_length == 2048
+    # one namespace object per distinct length, so the prep cache can match on identity
+    assert len({id(a) for _, a in calls}) == 2
 
 
 # --- UI ---------------------------------------------------------------------

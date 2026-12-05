@@ -32,6 +32,7 @@
 ### Fixed
 - **DFHRTF now analyses the mastered SOFA files made by the same batch.** It used to glob `sofa_mastered/` for any file whose name contained the input's name, so a second run with a different SOFA filename template could be fed from the first run's leftover files, an input whose SOFA job failed could still be analysed from an old file, and names such as P0001 and P00010 could collide. The sample rate was also guessed from the first number in the filename. SOFA mastering now reports which outputs it wrote (per input, with rate and EQ kind), and DFHRTF picks the uneq output at the lowest selected rate (44.1 kHz when ticked; DFHRTF only goes to 20 kHz), falling back to the dfeq file only if no uneq output exists. Inputs without a successful mastered output are skipped.
 - The GUI log showed each progress line twice, and as "DFHRTF: DFHRTF chunk ...". The extra duplicate line at the end of every chunk is gone and the doubled stage prefix removed.
+- With Auto HRIR length and outputs at more than one length (for example 48 kHz and 96 kHz), SOFA mastering read and rig-corrected each input file once per length instead of once. Each job now carries its own output length, so every input is read once per chunk again. Output files are unchanged (verified bit-identical).
 
 ## v0.8.0 (2026-11-27)
 

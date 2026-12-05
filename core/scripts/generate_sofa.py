@@ -568,17 +568,26 @@ def read_and_correct(path, args):
     return sofa
 
 
+# Manifest job keys that override the same-named "common" value for that job.
+_JOB_OVERRIDES = ("hrir_length", "processing_length")
+
+
 def run_manifest(manifest_path):
     """
     Batch-process multiple SOFA mastering jobs from one JSON manifest:
       {"common": {...shared flags, same dest names as the CLI...},
-       "jobs": [{"input": ..., "output": ..., "target_fs": ..., "dfeq": ...}, ...]}
+       "jobs": [{"input": ..., "output": ..., "target_fs": ..., "dfeq": ...,
+                 "hrir_length": ..., "processing_length": ...}, ...]}
 
     `common` supplies every attribute master_sofa() reads off `args` (both the
     getattr(args, ..., default)-based advanced params and the directly-accessed
     ones: harmonize_radius, target_radius, weighting_mode, lf_crossover,
     lf_extend, hrir_length) — it is built once as an argparse.Namespace and
     reused across jobs, exactly like the single-file CLI path's parsed args.
+    A job may override `hrir_length` and `processing_length` (Auto length
+    differs per sample rate); jobs with the same pair share one namespace object,
+    so master_sofa()'s steps-1-6 cache (keyed on args identity) still serves
+    the uneq and dfeq variants of one output.
 
     Consecutive jobs sharing the same input SOFA reuse the already-loaded
     object (read-each-input-once optimization for chunks built from one
@@ -590,7 +599,9 @@ def run_manifest(manifest_path):
     with open(manifest_path, "r", encoding="utf-8") as f:
         manifest = json.load(f)
 
-    common_ns = argparse.Namespace(**manifest.get("common", {}))
+    common = manifest.get("common", {})
+    common_ns = argparse.Namespace(**common)
+    job_ns = {}  # a job's override items -> its Namespace (shared, see above)
     exit_code = 0
     cached_input = None
     cached_sofa = None
@@ -605,8 +616,14 @@ def run_manifest(manifest_path):
                 cached_sofa = read_and_correct(input_path, common_ns)
                 cached_input = input_path
 
+            over = {k: job[k] for k in _JOB_OVERRIDES if k in job}
+            key = tuple(sorted(over.items()))
+            args = job_ns.get(key)
+            if args is None:
+                args = job_ns[key] = (argparse.Namespace(**dict(common, **over))
+                                      if over else common_ns)
             master_sofa(cached_sofa, job["target_fs"], bool(job.get("dfeq", False)),
-                        job["output"], common_ns, _prep_cache=prep_cache)
+                        job["output"], args, _prep_cache=prep_cache)
             print(f"[JOB OK] {input_path}")
         except Exception as e:
             exit_code = 1

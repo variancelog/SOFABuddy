@@ -87,8 +87,8 @@ def process_sofa_exports(config, progress_callback, log_callback, error_callback
             "lf_mode":                    str(sofa_cfg.get('lf_mode', 'Per-direction')),
             "lf_crossover_auto":          bool(sofa_cfg.get('xover_auto', True)),
             "lf_crossover_per_direction": float(sofa_cfg.get('xover_per_direction', 300.0)),
-            # hrir_length / processing_length are set per chunk below (Auto
-            # length depends on each job's sample rate).
+            # Fallback only: each manifest job carries its own hrir_length /
+            # processing_length (Auto length depends on the job's sample rate).
             "hrir_length":       int(sofa_cfg.get('hrir_length', 256)),
             # Rig profiles (core/rig_profiles.py); keep defaults in sync with
             # default_settings.json and generate_sofa.py (test_defaults_parity).
@@ -162,42 +162,37 @@ def process_sofa_exports(config, progress_callback, log_callback, error_callback
 
         tmp_dir = tempfile.mkdtemp(prefix="sofabuddy_manifest_")
         try:
-            # One manifest shares one "common" section, so the per-job output
-            # length (Auto: depends on the sample rate) is applied by chunking
-            # each length group separately. Contiguity inside a group is kept.
-            # A single length (Manual, or one rate) gives the same chunks as before.
+            # The output length can differ per job (Auto: it depends on the
+            # sample rate), so each manifest job carries its own hrir_length and
+            # processing_length (raised to the output length when needed). All
+            # jobs are chunked together, keeping one input's jobs contiguous, so
+            # generate_sofa.py reads each input once per chunk.
             base_proc_len = common["processing_length"]
-            length_groups = {}
-            for j in jobs:
-                length_groups.setdefault(j['hrir_length'], []).append(j)
-            for length in length_groups:
+            lengths = list(dict.fromkeys(j['hrir_length'] for j in jobs))
+            for length in lengths:
                 if length > base_proc_len:
                     log_callback(
                         f"[Length] HRIR length {length} exceeds processing length "
                         f"{base_proc_len}; using processing length {length} for those jobs."
                     )
-            all_chunks = [
-                (length, chunk)
-                for length, group in length_groups.items()
-                for chunk in chunk_jobs(group, effective_chunk_size(
-                    len(group), max_workers, chunk_size_cfg))
-            ]
+            all_chunks = chunk_jobs(jobs, effective_chunk_size(
+                total_tasks, max_workers, chunk_size_cfg))
             log_callback(
                 f"SOFA export: {total_tasks} file(s), {max_workers} worker(s), "
                 f"{len(all_chunks)} chunk(s) of "
-                f"{', '.join(str(len(c)) for _, c in all_chunks)} file(s); "
-                f"HRIR length {', '.join(str(n) for n in length_groups)}."
+                f"{', '.join(str(len(c)) for c in all_chunks)} file(s); "
+                f"HRIR length {', '.join(str(n) for n in lengths)}."
             )
             chunk_specs = []
-            for i, (length, job_chunk) in enumerate(all_chunks):
+            for i, job_chunk in enumerate(all_chunks):
                 manifest_jobs = [
                     {'input': j['input'], 'output': j['output'],
-                     'target_fs': j['target_fs'], 'dfeq': j['dfeq']}
+                     'target_fs': j['target_fs'], 'dfeq': j['dfeq'],
+                     'hrir_length': j['hrir_length'],
+                     'processing_length': max(base_proc_len, j['hrir_length'])}
                     for j in job_chunk
                 ]
-                chunk_common = dict(common, hrir_length=length,
-                                    processing_length=max(base_proc_len, length))
-                manifest_path = write_manifest(tmp_dir, chunk_common, manifest_jobs)
+                manifest_path = write_manifest(tmp_dir, common, manifest_jobs)
                 cmd = [sys.executable, "-u", script_master, "--manifest", manifest_path]
                 chunk_specs.append({
                     'cmd': cmd,
