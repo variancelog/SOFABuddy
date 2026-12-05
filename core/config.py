@@ -26,6 +26,8 @@ import os
 import tempfile
 from pathlib import Path
 
+from core.hrir_length import MODES as HRIR_LENGTH_MODES
+
 _DEFAULTS_PATH = Path(__file__).parent / "default_settings.json"
 _SCHEMA_PATH   = Path(__file__).parent / "default_settings.schema.json"
 
@@ -45,7 +47,7 @@ _RETIRED_KEYS = (
     "dfhrtf.advanced.hybrid_spline_smoothness",
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # ── JSON-schema bounds reader ─────────────────────────────────────────────────
 
@@ -152,6 +154,7 @@ SCHEMA: dict[str, dict] = {
     "sofa.dfeq":                {"type": bool},
     "sofa.normalize_distance":  {"type": bool},
     "sofa.distance_m":          {"type": float, "min": 1.0, "max": 2.0},
+    "sofa.hrir_length_mode":    {"type": str, "choices": list(HRIR_LENGTH_MODES)},
     "sofa.hrir_length":         {"type": (int, float), "min": 128, "max": 1024},
     "sofa.ild_fix":             {"type": bool},
     "sofa.ild_threshold":       {"type": float, "min": 0.1, "max": 3.0},
@@ -523,8 +526,25 @@ def _migrate(cfg: dict, from_version: int, notices: list | None = None) -> dict:
     """
     if from_version < 2:
         _migrate_v1_to_v2(cfg, notices)
+    if from_version < 3:
+        _migrate_v2_to_v3(cfg)
     cfg["schema_version"] = SCHEMA_VERSION
     return cfg
+
+
+def _migrate_v2_to_v3(cfg: dict) -> None:
+    """v2 -> v3: sofa.hrir_length_mode is new.  A file whose saved length differs
+    from the old default (256) was changed on purpose, so it keeps that length
+    as Manual; everything else gets Auto.  The user file has already been merged
+    over the defaults here, so any mode present is just the default Auto."""
+    sofa = cfg.get("sofa")
+    if not isinstance(sofa, dict):
+        return  # absent section: the defaults merge supplies Auto
+    try:
+        length = float(sofa["hrir_length"])
+    except (KeyError, TypeError, ValueError):
+        length = 256.0
+    sofa["hrir_length_mode"] = "Manual" if length != 256.0 else "Auto"
 
 
 def _migrate_v1_to_v2(cfg: dict, notices: list | None) -> None:

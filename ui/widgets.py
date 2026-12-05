@@ -205,6 +205,7 @@ class FlameNumericSlider(QWidget):
         self.value = default_val
         self.allowed_values = allowed_values
         self._last_y = None
+        self._display_override = None
 
         self.layout = QHBoxLayout(self)
         self.layout.setContentsMargins(0, 0, 0, 0)
@@ -245,7 +246,10 @@ class FlameNumericSlider(QWidget):
         return max(self.min_val, min(self.max_val, clamped))
 
     def update_display(self):
-        val_str = f"{self.value:.2f}" if isinstance(self.step, float) and self.step < 1 else f"{int(self.value)}"
+        if self._display_override is not None:
+            val_str = self._display_override
+        else:
+            val_str = f"{self.value:.2f}" if isinstance(self.step, float) and self.step < 1 else f"{int(self.value)}"
         self.label_widget.setText(f"{self.label_text}: {val_str}")
 
         # Calculate target pct and update label animation
@@ -254,6 +258,12 @@ class FlameNumericSlider(QWidget):
         if rng > 0:
             pct = (self.value - self.min_val) / rng
         self.label_widget.update_target_pct(max(0.0, min(1.0, pct)))
+
+    def set_display_override(self, text) -> None:
+        """Show *text* in place of the numeric value (None restores the number).
+        The stored value and the fill bar are unaffected."""
+        self._display_override = None if text is None else str(text)
+        self.update_display()
 
     def mousePressEvent(self, event: QMouseEvent):
         if event.button() == Qt.MouseButton.LeftButton:

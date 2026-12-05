@@ -309,7 +309,7 @@ class TestAtomicRoundTrip:
         assert reloaded["sofa"]["xover"] == pytest.approx(xover)
         assert reloaded["averaging"]["num_points"] == 256
         # schema_version must be written
-        assert reloaded["schema_version"] == C.SCHEMA_VERSION == 2
+        assert reloaded["schema_version"] == C.SCHEMA_VERSION == 3
 
     def test_files_never_written_to_disk(self, tmp_user_dir, monkeypatch):
         mgr = C.ConfigManager()
@@ -380,7 +380,7 @@ class TestSmoothingMigration:
             adv = cfg["dfhrtf"]["advanced"]
             for k in OLD_KEYS + ("variable_smoothing_mean_mode",):
                 assert k not in adv
-            assert cfg["schema_version"] == 2
+            assert cfg["schema_version"] == C.SCHEMA_VERSION
             assert adv["smoothing_window"] == "gaussian"
 
     def test_customised_user_keeps_their_curve_plus_do_nothing_points(self, tmp_user_dir):
@@ -487,7 +487,7 @@ class TestSmoothingMigration:
         mgr.save(cfg)
         with open(path) as fh:
             on_disk = json.load(fh)
-        assert on_disk["schema_version"] == 2
+        assert on_disk["schema_version"] == C.SCHEMA_VERSION
         assert not any(k in on_disk["dfhrtf"]["advanced"] for k in OLD_KEYS)
         assert on_disk["dfhrtf"]["advanced"]["variable_smoothing_profile"] == self.DEFAULT_PROFILE
 
@@ -640,7 +640,7 @@ class TestMigrationPopup:
         win.show_startup_notices()                # runs once
         assert len(shown) == 1
         with open(path) as fh:
-            assert json.load(fh)["schema_version"] == 2
+            assert json.load(fh)["schema_version"] == C.SCHEMA_VERSION
 
         C._instance = None
         mgr2 = C.manager()

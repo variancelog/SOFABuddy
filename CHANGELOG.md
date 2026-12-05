@@ -1,6 +1,7 @@
 ## Unreleased
 
 ### Changed
+- **HRIR length is now Auto by default** (`sofa.hrir_length_mode`, "Auto" or "Manual"). The length a response needs is set by time (about 10.7 ms), not samples, so Auto gives 512 samples at 44.1/48 kHz and 1024 at 96 kHz; the fixed 256 was too short at 48 kHz and far too short at 96 kHz (single directions up to about 13 dB off at 200-2000 Hz). Longer outputs add no latency, because the arrival stays at sample 32. In the SOFA tab a dropdown next to the Samples slider picks the mode; in Auto the slider is greyed and shows the length for each ticked samplerate. Existing users with the default 256 now get longer outputs; users who had changed the length keep it as Manual (settings schema version 3). Mind the larger files.
 - DFHRTF graphs (diffuse-field and stereo) are now 1800x1080 px (was 1500x900) and the right-ear line is solid instead of dashed.
 - The weighted grid plot filename no longer includes `{smoothing}` or `{tilt}`, which do not apply to grid weighting (default template gives `weighted <filename>.png`).
 

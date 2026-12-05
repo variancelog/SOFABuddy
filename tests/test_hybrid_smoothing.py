@@ -491,7 +491,7 @@ def test_retired_spline_smoothness_key_is_dropped_quietly():
     cfg["dfhrtf"]["advanced"]["hybrid_spline_smoothness"] = 9.0
     out, warns = C.validate(cfg)
     assert "hybrid_spline_smoothness" not in out["dfhrtf"]["advanced"] and not warns
-    assert C.SCHEMA_VERSION == 2        # the key never shipped: no migration
+    assert "hybrid_spline_smoothness" not in out["dfhrtf"]["advanced"]   # never shipped: no migration step for it
 
 
 def test_swapped_s_bounds_fail_the_job_cleanly():

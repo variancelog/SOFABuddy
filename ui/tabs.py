@@ -1,6 +1,6 @@
 import os
 
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QListWidget, QListWidgetItem, QPushButton, QGroupBox, QLabel, QGridLayout, QLineEdit, QFileDialog, QMenu
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QListWidget, QListWidgetItem, QPushButton, QGroupBox, QLabel, QGridLayout, QSizePolicy, QLineEdit, QFileDialog, QMenu
 from PySide6.QtCore import Signal, Qt
 
 from ui.widgets import FlameToggleButton, FlameDropdown, FlameNumericSlider, FlameLabel, FlameLineEdit
@@ -9,6 +9,7 @@ from core.sofa_utils import (get_sofa_metadata, calculate_max_itd, calculate_gri
                              get_grid_cartesian, format_elevation_span, format_elevation_range,
                              draw_elevation_rings, apply_unit_sphere_axes)
 from core.config import load_defaults, schema_bounds, schema_default
+from core.hrir_length import MODES as HRIR_LENGTH_MODES, auto_hrir_length
 
 
 class _FilePathItem(QListWidgetItem):
@@ -517,11 +518,36 @@ class SofaTab(QWidget):
             schema_default("sofa", "hrir_length")
         )
         self.slider_length.setToolTip(
-            "<p>Output HRIR sample length. 256 (the default) is recommended for most "
-            "cases — with the 1 kHz LF crossover it is spectrally equivalent to 512 "
-            "while halving the output size. Longer lengths only help if you need the "
-            "extra time-domain tail.</p>"
+            "<p>Manual output HRIR sample length. Lengths under about 8 ms (384 samples at "
+            "44.1/48 kHz, 768 at 96 kHz) measurably change the response. Longer outputs "
+            "cost no latency, only file size. In Auto the lengths that will be used are "
+            "shown here.</p>"
         )
+        self.dd_length_mode = FlameDropdown("HRIR Length")
+        self.dd_length_mode.setToolTip(
+            "<p><b>Auto</b>: keeps the response about 10.7 ms long: 512 samples at 44.1/48 kHz, "
+            "1024 at 96 kHz. There is no latency cost, because the arrival stays at sample 32. "
+            "<b>Manual</b>: use the slider's length for every samplerate.</p>"
+        )
+        self.dd_length_mode.addItems(list(HRIR_LENGTH_MODES))
+        # Same geometry as the samplerate row (3 equal cells, 10 px apart). Qt's grid
+        # does not count the gap inside a spanned cell, so the gaps are explicit
+        # fixed columns instead: dropdown under 44.1k, slider under 48k + 96k.
+        length_layout = QGridLayout()
+        length_layout.setContentsMargins(0, 0, 0, 0)
+        length_layout.setSpacing(0)
+        for _c in (0, 2, 4):
+            length_layout.setColumnStretch(_c, 1)
+        for _c in (1, 3):
+            length_layout.setColumnStretch(_c, 0)
+            length_layout.setColumnMinimumWidth(_c, 10)
+        for _w in (self.dd_length_mode, self.slider_length):
+            _w.setSizePolicy(QSizePolicy.Ignored, _w.sizePolicy().verticalPolicy())
+        length_layout.addWidget(self.dd_length_mode, 0, 0)
+        length_layout.addWidget(self.slider_length, 0, 2, 1, 3)
+        self.dd_length_mode.currentIndexChanged.connect(self._sync_length_widgets)
+        for _b in (self.btn_sr_44k, self.btn_sr_48k, self.btn_sr_96k):
+            _b.toggled.connect(self._sync_length_widgets)
 
         self.lbl_naming = FlameLabel("SOFA Naming:")
         self.edit_naming = FlameLineEdit(schema_default("sofa", "naming"))
@@ -545,7 +571,7 @@ class SofaTab(QWidget):
         grid.addLayout(dist_layout, 5, 1)
 
         grid.addWidget(FlameLabel("HRIR Length:"), 6, 0)
-        grid.addWidget(self.slider_length, 6, 1)
+        grid.addLayout(length_layout, 6, 1)
         grid.addWidget(self.lbl_naming, 7, 0)
         grid.addWidget(self.edit_naming, 7, 1)
 
@@ -570,6 +596,19 @@ class SofaTab(QWidget):
         self.slider_xover_pd.setVisible(per_direction)
         self.slider_xover.setEnabled(lf)
         self.slider_xover_pd.setEnabled(lf and not self.btn_xover_auto.get_value())
+
+    def _sync_length_widgets(self, *_):
+        """Auto: slider greyed, showing the resolved length of each ticked
+        samplerate; Manual: slider live with its own number."""
+        auto = self.dd_length_mode.get_value() == "Auto"
+        self.slider_length.setEnabled(not auto)
+        if auto:
+            rates = [fs for fs, b in ((44100, self.btn_sr_44k), (48000, self.btn_sr_48k),
+                                      (96000, self.btn_sr_96k)) if b.get_value()]
+            self.slider_length.set_display_override(
+                " · ".join(str(auto_hrir_length(fs)) for fs in rates) or "—")
+        else:
+            self.slider_length.set_display_override(None)
 
     def _on_enable_toggled(self, checked):
         self.container.setEnabled(checked)
@@ -596,6 +635,7 @@ class SofaTab(QWidget):
             'ild_threshold': self.slider_ild.get_value(),
             'normalize_distance': self.btn_dist.get_value(),
             'distance_m': self.slider_dist.get_value(),
+            'hrir_length_mode': self.dd_length_mode.get_value(),
             'hrir_length': self.slider_length.get_value(),
             'naming': self.edit_naming.text()
         }
@@ -625,12 +665,14 @@ class SofaTab(QWidget):
         self.btn_dist.set_value(normalize_distance)
         self.slider_dist.set_value(cfg.get('distance_m', schema_default('sofa', 'distance_m')))
         self.slider_length.set_value(cfg.get('hrir_length', schema_default('sofa', 'hrir_length')))
+        self.dd_length_mode.set_value(cfg.get('hrir_length_mode', schema_default('sofa', 'hrir_length_mode')))
         self.edit_naming.setText(cfg.get('naming', schema_default('sofa', 'naming')))
 
         # Sync slider enable states
         self._sync_lf_widgets()
         self.slider_ild.setEnabled(ild_fix)
         self.slider_dist.setEnabled(normalize_distance)
+        self._sync_length_widgets()
 
         # Enable/disable the whole container (fires sofa_toggled signal)
         enabled = bool(cfg.get('enabled', schema_default('sofa', 'enabled')))
