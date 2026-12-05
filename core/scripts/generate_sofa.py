@@ -139,6 +139,39 @@ def _extend_per_direction(raw_sofa, H_raw, freqs, target_fs, args, onset_buffer)
     return H_rep, dbg
 
 
+def band_limit_dfeq(eq_filter_mag, freqs, src_fs, target_fs):
+    """Keep DFEQ from boosting the band above the source's Nyquist after upsampling.
+
+    Above the source's Nyquist an upsampled response holds only resampler noise,
+    which the full-band EQ would raise to full level. Only for an upsampled output
+    (target_fs > src_fs, same 1 Hz tolerance as the resample step) and only when
+    some bins lie above f_lim = 0.9 x source Nyquist: below f_lim the EQ is
+    unchanged; above it, the mean log gain of the 1/6 octave just below f_lim is
+    held and tapered to 0 dB at the source's Nyquist (raised cosine in log
+    frequency, about 0.15 octave), 0 dB above it, so nothing the source does not
+    contain is ever boosted. Otherwise returns eq_filter_mag itself, so the result
+    is bit-exact.
+    """
+    if target_fs - src_fs <= 1.0:
+        return eq_filter_mag
+    src_nyq = src_fs / 2.0
+    f_lim = 0.9 * src_nyq
+    above = freqs > f_lim
+    if not above.any():
+        return eq_filter_mag
+    hold = (freqs >= f_lim * 2.0 ** (-1.0 / 6.0)) & ~above
+    if not hold.any():  # grid coarser than 1/6 octave: use the last bin below f_lim
+        hold = np.zeros_like(above)
+        hold[np.flatnonzero(~above)[-1]] = True
+    # floor: a zero EQ value (silent ear) would give log(0) = -inf and NaN at t = 1
+    hold_gain = np.mean(np.log(np.maximum(eq_filter_mag[..., hold], 1e-30)), axis=-1, keepdims=True)
+    t = np.minimum(np.log2(freqs[above] / f_lim) / np.log2(src_nyq / f_lim), 1.0)
+    taper = 0.5 * (1.0 + np.cos(np.pi * t))
+    out = eq_filter_mag.copy()
+    out[..., above] = np.exp(hold_gain * taper)
+    return out
+
+
 def _prepare_master(raw_sofa, target_fs, args):
     """Steps 1-6: everything up to and including the LF splice.
 
@@ -373,7 +406,7 @@ def _prepare_master(raw_sofa, target_fs, args):
 
     return dict(
         N=N, H_rep=H_rep, weights_expanded=weights_expanded, DF_mag=DF_mag,
-        anchor_level=anchor_level, dbg=dbg,
+        anchor_level=anchor_level, dbg=dbg, src_fs=src_fs, freqs=freqs,
         orig_r=orig_r if args.harmonize_radius else None,
     )
 
@@ -437,6 +470,11 @@ def _finish_master(raw_sofa, prep, target_fs, apply_dfeq, output_path, args):
         # Corrective filter maps the repaired signal to the flat target
         flat_target = np.ones_like(DF_mag) * anchor_level
         eq_filter_mag = flat_target / (DF_mag_rep + 1e-12)
+        limited = band_limit_dfeq(eq_filter_mag, prep['freqs'], prep['src_fs'], target_fs)
+        if limited is not eq_filter_mag:
+            print(f"      Upsampled from {prep['src_fs']:.0f} Hz: EQ held and faded out above "
+                  f"{0.45 * prep['src_fs']:.0f} Hz.")
+            eq_filter_mag = limited
         
         log_eq = np.log(eq_filter_mag + 1e-12)
         full_log_eq = np.concatenate([log_eq, log_eq[..., -2:0:-1]], axis=-1)

@@ -434,6 +434,13 @@ def test_short_processing_length_does_not_bring_the_late_burst_back(tmp_path, ca
         outs[gate] = np.asarray(sf.read_sofa(jobs[0]["output"], verbose=False).Data_IR)
     assert "faded the cut" in capsys.readouterr().out
     assert outs[True].shape == outs[False].shape
+    # an unfaded cut splashes into the nearly empty top band, and DFEQ (built from the gated set) then
+    # pulls that band down (x0.25 here without the fade). Relative to 1-10 kHz, so the peak
+    # normalisation of each output drops out.
+    f = np.fft.rfftfreq(outs[True].shape[-1], 1 / 96000)
+    P = {g: np.abs(np.fft.rfft(o, axis=-1)) ** 2 for g, o in outs.items()}
+    hf = {g: p[..., f > 18000].sum() / p[..., (f > 1000) & (f <= 10000)].sum() for g, p in P.items()}
+    assert 0.8 < hf[True] / hf[False] < 1.25
     late = {g: np.abs(o[..., 200:]).max(-1) / np.abs(o).max(-1) for g, o in outs.items()}
     for thr in (0.2, 0.5):
         assert (late[True] > thr).sum() <= (late[False] > thr).sum()
