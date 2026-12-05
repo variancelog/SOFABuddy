@@ -74,6 +74,11 @@ def process_sofa_exports(config, progress_callback, log_callback, error_callback
             "target_radius":     float(sofa_cfg.get('distance_m', 1.5)),
             "lf_extend":         bool(sofa_cfg.get('lf_extension', False)),
             "lf_crossover":      float(sofa_cfg.get('xover', 1000.0)),
+            # Per-direction LF extension (core/lf_donor.py); keep defaults in sync
+            # with default_settings.json and generate_sofa.py (test_defaults_parity).
+            "lf_mode":                    str(sofa_cfg.get('lf_mode', 'Per-direction')),
+            "lf_crossover_auto":          bool(sofa_cfg.get('xover_auto', True)),
+            "lf_crossover_per_direction": float(sofa_cfg.get('xover_per_direction', 300.0)),
             "hrir_length":       int(sofa_cfg.get('hrir_length', 256)),
             # Rig profiles (core/rig_profiles.py); keep defaults in sync with
             # default_settings.json and generate_sofa.py (test_defaults_parity).

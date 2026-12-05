@@ -70,8 +70,10 @@ Controls the SOFA mastering stage. Toggle **SOFA Outputs** on to enable.
 | Setting | Description |
 |---|---|
 | Samplerates | Which output samplerates to produce: 44.1k / 48k / 96k |
-| Extend LF | Replace sub-crossover magnitudes with an ideal reference curve |
-| Crossover Hz | Transition frequency for LF extension (default 1000 Hz) |
+| Extend LF | Replace the low end of the file's responses (below the crossover) with an ideal or simulated one |
+| LF Method | `sofa.lf_mode`: **Per-direction** (default) or **Single curve** (see below) |
+| Auto Crossover | `sofa.xover_auto` (default on): Per-direction only; pick the crossover for each file from its dataset |
+| Crossover Hz | Per-direction (when Auto is off): `sofa.xover_per_direction`, default 300 Hz, range 250–600 Hz. Single curve: `sofa.xover`, default 1000 Hz, range 500–1200 Hz |
 | Un-EQ'd | Include unequalized SOFA output variants |
 | DF-EQ'd | Include diffuse-field-equalized output variants |
 | Normalize Grid Radius | Harmonize all HRIRs to a target measurement distance |
@@ -80,6 +82,20 @@ Controls the SOFA mastering stage. Toggle **SOFA Outputs** on to enable.
 | ILD Threshold (dB) | Correction trigger threshold (default 1.2 dB) |
 | HRIR Length | Output impulse-response length in samples (default 256 — spectrally equivalent to 512 given the 1 kHz LF crossover, at half the file size) |
 | SOFA Naming | Filename template for output `.sofa` files |
+
+**LF extension methods.** `Single curve` is the original method: one fixed reference curve is blended into every direction below `sofa.xover`, and the file's data is altered up to twice that frequency (2 kHz at the default). `Per-direction` gives each direction and ear the low-frequency response of a simulated head and torso for that direction (the nearest of 440 simulated directions), time-aligned to the file and level-matched to it separately for each ear. This keeps the left/right level differences and the arrival-time differences between the ears that the single curve flattens. The file's own data is untouched from about 1.4 times the crossover upward. The simulated responses ship in `data/lf_donor.npz` (low-frequency response only, below 3 kHz) and are rebuilt with `tools/build_lf_donor.py`.
+
+With **Auto Crossover** on, Per-direction picks the crossover for each file: a stored value for known measured datasets (`data/lf_datasets.json`), or 300 Hz for any other file. HUTUBS, FABIAN (measured) and RIEC, whose authors already extended or compensated the low end, and simulated files, and files that are not free-field HRIR sets (for example room responses), are left alone, with a line in the log saying so. With Auto off, the Crossover Hz slider is used. The mastering log states which rule chose the crossover.
+
+| Dataset | Auto crossover |
+|---|---|
+| ARI-A | 400 Hz |
+| ARI-B, ARI-C | 315 Hz |
+| BILI | 350 Hz |
+| SONICOM, COAT, LISTEN, SS2 | 250 Hz |
+| HUTUBS, FABIAN (measured), RIEC | skipped |
+| Simulated files | skipped |
+| Any other file | 300 Hz |
 
 ### DFHRTF Tab
 

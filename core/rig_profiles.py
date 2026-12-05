@@ -172,15 +172,21 @@ def subject_code(attrs, filename=None):
     return (code, "") if code else (None, "no subject code in metadata or file name")
 
 
-def _attr_failures(profile, attrs):
+def attr_failures(require_attrs, attrs):
+    """Requirements ("Name=exact" or "Name~substring", case-insensitive) that the
+    global attributes *attrs* do not meet, as readable reasons (empty = all met)."""
     out = []
-    for req in profile.require_attrs:
+    for req in require_attrs:
         name, op, want = re.match(r"(\w+)([=~])(.*)", req).groups()
         have = str(attrs.get(name, "") or "").strip().casefold()
         want = want.casefold()
         if not (have == want if op == "=" else want in have):
             out.append(f"{name} is not {'' if op == '=' else 'like '}'{want}'")
     return out
+
+
+def _attr_failures(profile, attrs):
+    return attr_failures(profile.require_attrs, attrs)
 
 
 def match_failures(profile, fs, source_position, n_receivers, attrs, code):

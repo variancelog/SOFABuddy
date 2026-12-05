@@ -1,0 +1,96 @@
+{
+  "_comment": "Crossover for the Per-direction LF extension when the user leaves it on Auto. Each dataset is recognised by file metadata only (the crossover belongs to the measurement rig): 'match' lists requirements in the syntax of core/rig_profiles.attr_failures, 'Name=exact' or 'Name~substring', case-insensitive. A crossover is in Hz or the word skip. Loudspeaker roll-off is not repaired, so the values sit high enough that it is under about 0.3 dB at the crossover. Files whose metadata says they are simulated are skipped before this table is read.",
+  "floor_hz": 250,
+  "fallback_hz": 300,
+  "simulated": [
+    "History~simulated",
+    "Origin~simulated",
+    "ApplicationName~Mesh2HRTF"
+  ],
+  "datasets": [
+    {
+      "id": "ARI-A",
+      "match": [
+        "DatabaseName=ARI",
+        "Title=HRTF"
+      ],
+      "crossover_hz": 400
+    },
+    {
+      "id": "ARI-B",
+      "match": [
+        "DatabaseName=ARI",
+        "Title=HRTF B"
+      ],
+      "crossover_hz": 315
+    },
+    {
+      "id": "ARI-C",
+      "match": [
+        "DatabaseName=ARI",
+        "Title=HRTF C"
+      ],
+      "crossover_hz": 315
+    },
+    {
+      "id": "SONICOM",
+      "match": [
+        "DatabaseName~AXD"
+      ],
+      "crossover_hz": 250
+    },
+    {
+      "id": "BILI",
+      "match": [
+        "DatabaseName~BILI"
+      ],
+      "crossover_hz": 350
+    },
+    {
+      "id": "COAT",
+      "match": [
+        "DatabaseName~COAT"
+      ],
+      "crossover_hz": 250
+    },
+    {
+      "id": "LISTEN",
+      "match": [
+        "DatabaseName~LISTEN"
+      ],
+      "crossover_hz": 250
+    },
+    {
+      "id": "SS2",
+      "match": [
+        "DatabaseName~Meta SS2"
+      ],
+      "crossover_hz": 250
+    },
+    {
+      "id": "RIEC",
+      "match": [
+        "DatabaseName=RIEC"
+      ],
+      "crossover_hz": "skip",
+      "reason": "its authors already compensated the low end"
+    },
+    {
+      "id": "HUTUBS",
+      "match": [
+        "DatabaseName=HUTUBS"
+      ],
+      "crossover_hz": "skip",
+      "reason": "its authors already extended the low end", "note": "measured and simulated HUTUBS files carry identical metadata, so both are skipped"
+    },
+    {
+      "id": "FABIAN-measured",
+      "match": [
+        "DatabaseName~FABIAN",
+        "Origin~acoustically measured"
+      ],
+      "crossover_hz": "skip",
+      "reason": "its authors already extended the low end"
+    }
+  ]
+}

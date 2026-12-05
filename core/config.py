@@ -128,6 +128,7 @@ def schema_default(section: str, key: str, fallback=None):
 # Literals here are the fallback used only if the schema file is unreadable.
 _SOFA_XOVER   = schema_bounds("sofa.xover",   (200.0, 500.0))
 _DFHRTF_XOVER = schema_bounds("dfhrtf.xover", (200.0, 500.0))
+_SOFA_XOVER_PD = schema_bounds("sofa.xover_per_direction", (250.0, 600.0))
 
 SCHEMA: dict[str, dict] = {
     # -- output --
@@ -144,6 +145,9 @@ SCHEMA: dict[str, dict] = {
                                   "choices": ["Original Phase"]},
     "sofa.lf_extension":        {"type": bool},
     "sofa.xover":               {"type": float, "min": _SOFA_XOVER[0],   "max": _SOFA_XOVER[1]},
+    "sofa.lf_mode":             {"type": str, "choices": ["Per-direction", "Single curve"]},
+    "sofa.xover_auto":          {"type": bool},
+    "sofa.xover_per_direction": {"type": float, "min": _SOFA_XOVER_PD[0], "max": _SOFA_XOVER_PD[1]},
     "sofa.uneq":                {"type": bool},
     "sofa.dfeq":                {"type": bool},
     "sofa.normalize_distance":  {"type": bool},

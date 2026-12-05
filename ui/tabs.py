@@ -428,17 +428,51 @@ class SofaTab(QWidget):
 
         lf_xover_layout = QHBoxLayout()
         self.btn_lf = FlameToggleButton("Extend LF")
-        self.btn_lf.setToolTip("<p>Replaces HRIR magnitudes below the crossover frequency with an 'ideal' frequency response. Recommended for most measured SOFAs.</p>")
+        self.btn_lf.setToolTip("<p>Replaces the low end of the HRIRs (below the crossover frequency) with a better estimate. Recommended for most measured SOFAs. The method is chosen in the box to the right.</p>")
+        self.dd_lf_mode = FlameDropdown("LF Method")
+        self.dd_lf_mode.setToolTip(
+            "<p><b>Per-direction</b>: replaces the low end of each direction with the low-frequency "
+            "response of a simulated head, time-aligned to that direction, so left/right level "
+            "differences and interaural timing survive. Files whose low end their authors already "
+            "extended, and simulated files, are left alone when the crossover is Auto.<br>"
+            "<b>Single curve</b>: blends one fixed reference curve into every direction (the "
+            "original method; flattens left/right differences below the crossover).</p>"
+        )
+        self.dd_lf_mode.addItems(["Per-direction", "Single curve"])
+        lf_xover_layout.addWidget(self.btn_lf)
+        lf_xover_layout.addWidget(self.dd_lf_mode)
+
+        lf_cross_layout = QHBoxLayout()
+        self.btn_xover_auto = FlameToggleButton("Auto Crossover")
+        self.btn_xover_auto.setToolTip(
+            "<p>Per-direction only. Picks the crossover for each file from its dataset (about "
+            "250-400 Hz), or 300 Hz if the dataset is not recognised. Files whose low end is "
+            "already extended (HUTUBS, FABIAN measured, RIEC) and simulated files are skipped. "
+            "The log says what was chosen for each file. Turn off to set the crossover yourself.</p>"
+        )
         _xmin, _xmax = schema_bounds("sofa.xover", (200.0, 500.0))
         self.slider_xover = FlameNumericSlider(
             "Crossover Hz", _xmin, _xmax, 5.0, schema_default("sofa", "xover")
         )
-        self.slider_xover.setToolTip("<p>Crossover frequency for Extend LF function. 1000Hz works best in most cases.</p>")
-        self.btn_lf.toggled.connect(self.slider_xover.setEnabled)
-        # Enable-state is owned entirely by set_config() (called at the end of
-        # __init__) — never hand-set here, or it desyncs from lf_extension.
-        lf_xover_layout.addWidget(self.btn_lf)
-        lf_xover_layout.addWidget(self.slider_xover)
+        self.slider_xover.setToolTip("<p>Crossover frequency of the Single curve method. 1000Hz works best in most cases.</p>")
+        _pmin, _pmax = schema_bounds("sofa.xover_per_direction", (250.0, 600.0))
+        self.slider_xover_pd = FlameNumericSlider(
+            "Crossover Hz", _pmin, _pmax, 5.0, schema_default("sofa", "xover_per_direction")
+        )
+        self.slider_xover_pd.setToolTip(
+            "<p>Crossover frequency of the Per-direction method when Auto is off. The simulated "
+            "response is used at and below it; your file's own response from half an octave above. "
+            "250-400 Hz suits most files; above about 500 Hz is untested.</p>"
+        )
+        # Which of the two sliders shows, and what is enabled, is owned entirely by
+        # _sync_lf_widgets() (called from set_config() and the signals below) —
+        # never hand-set here, or it desyncs from the settings.
+        self.btn_lf.toggled.connect(self._sync_lf_widgets)
+        self.dd_lf_mode.currentIndexChanged.connect(self._sync_lf_widgets)
+        self.btn_xover_auto.toggled.connect(self._sync_lf_widgets)
+        lf_cross_layout.addWidget(self.btn_xover_auto)
+        lf_cross_layout.addWidget(self.slider_xover)
+        lf_cross_layout.addWidget(self.slider_xover_pd)
 
         eq_layout = QHBoxLayout()
         eq_layout.setSpacing(10)
@@ -499,20 +533,21 @@ class SofaTab(QWidget):
 
         grid.addWidget(FlameLabel("Low Frequency:"), 1, 0)
         grid.addLayout(lf_xover_layout, 1, 1)
+        grid.addLayout(lf_cross_layout, 2, 1)
 
-        grid.addWidget(FlameLabel("Equalization:"), 2, 0)
-        grid.addLayout(eq_layout, 2, 1)
+        grid.addWidget(FlameLabel("Equalization:"), 3, 0)
+        grid.addLayout(eq_layout, 3, 1)
 
-        grid.addWidget(FlameLabel("ILD:"), 3, 0)
-        grid.addLayout(ild_layout, 3, 1)
+        grid.addWidget(FlameLabel("ILD:"), 4, 0)
+        grid.addLayout(ild_layout, 4, 1)
 
-        grid.addWidget(FlameLabel("Distance:"), 4, 0)
-        grid.addLayout(dist_layout, 4, 1)
+        grid.addWidget(FlameLabel("Distance:"), 5, 0)
+        grid.addLayout(dist_layout, 5, 1)
 
-        grid.addWidget(FlameLabel("HRIR Length:"), 5, 0)
-        grid.addWidget(self.slider_length, 5, 1)
-        grid.addWidget(self.lbl_naming, 6, 0)
-        grid.addWidget(self.edit_naming, 6, 1)
+        grid.addWidget(FlameLabel("HRIR Length:"), 6, 0)
+        grid.addWidget(self.slider_length, 6, 1)
+        grid.addWidget(self.lbl_naming, 7, 0)
+        grid.addWidget(self.edit_naming, 7, 1)
 
         self.container_layout.addLayout(grid)
         self.layout.addWidget(self.container)
@@ -522,6 +557,19 @@ class SofaTab(QWidget):
         # which is also what handles the dependent enable-state syncing. No
         # construction literal above can be what the user actually sees.
         self.set_config(load_defaults().get("sofa", {}))
+
+    def _sync_lf_widgets(self, *_):
+        """Show the crossover slider of the current LF method and set which LF
+        controls are live: the method follows Extend LF; Auto only exists for
+        Per-direction; the Per-direction slider is off while Auto applies."""
+        lf = self.btn_lf.get_value()
+        per_direction = self.dd_lf_mode.get_value() == "Per-direction"
+        self.dd_lf_mode.setEnabled(lf)
+        self.btn_xover_auto.setEnabled(lf and per_direction)
+        self.slider_xover.setVisible(not per_direction)
+        self.slider_xover_pd.setVisible(per_direction)
+        self.slider_xover.setEnabled(lf)
+        self.slider_xover_pd.setEnabled(lf and not self.btn_xover_auto.get_value())
 
     def _on_enable_toggled(self, checked):
         self.container.setEnabled(checked)
@@ -539,6 +587,9 @@ class SofaTab(QWidget):
             'phase_mode': "Original Phase",
             'lf_extension': self.btn_lf.get_value(),
             'xover': self.slider_xover.get_value(),
+            'lf_mode': self.dd_lf_mode.get_value(),
+            'xover_auto': self.btn_xover_auto.get_value(),
+            'xover_per_direction': self.slider_xover_pd.get_value(),
             'uneq': self.btn_uneq.get_value(),
             'dfeq': self.btn_dfeq.get_value(),
             'ild_fix': self.btn_ild.get_value(),
@@ -563,6 +614,10 @@ class SofaTab(QWidget):
 
         self.btn_lf.set_value(lf_extension)
         self.slider_xover.set_value(cfg.get('xover', schema_default('sofa', 'xover')))
+        self.dd_lf_mode.set_value(cfg.get('lf_mode', schema_default('sofa', 'lf_mode')))
+        self.btn_xover_auto.set_value(bool(cfg.get('xover_auto', schema_default('sofa', 'xover_auto'))))
+        self.slider_xover_pd.set_value(cfg.get('xover_per_direction',
+                                               schema_default('sofa', 'xover_per_direction')))
         self.btn_uneq.set_value(bool(cfg.get('uneq', schema_default('sofa', 'uneq'))))
         self.btn_dfeq.set_value(bool(cfg.get('dfeq', schema_default('sofa', 'dfeq'))))
         self.btn_ild.set_value(ild_fix)
@@ -573,7 +628,7 @@ class SofaTab(QWidget):
         self.edit_naming.setText(cfg.get('naming', schema_default('sofa', 'naming')))
 
         # Sync slider enable states
-        self.slider_xover.setEnabled(lf_extension)
+        self._sync_lf_widgets()
         self.slider_ild.setEnabled(ild_fix)
         self.slider_dist.setEnabled(normalize_distance)
 

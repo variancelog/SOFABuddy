@@ -669,6 +669,39 @@ class TestSofaRigProfileHandoff:
         assert common["rig_correction"] is True and common["hutubs_14k7_repair"] is True
 
 
+class TestSofaLfModeHandoff:
+    """sofa.lf_mode / xover_auto / xover_per_direction reach generate_sofa.py through the
+    manifest's common section; the fallbacks are the factory defaults."""
+
+    def _common(self, tmp_path, monkeypatch, sofa_extra):
+        seen = {}
+        real = sofa_processor.write_manifest
+
+        def spy(tmp_dir, common, jobs):
+            seen.update(common)
+            return real(tmp_dir, common, jobs)
+
+        monkeypatch.setattr(sofa_processor, "write_manifest", spy)
+        files = touch_inputs(tmp_path, ["a.sofa"])
+        cfg = make_config(files, dfhrtf_enabled=False)
+        cfg["sofa"].update(sofa_extra)
+        assert sofa_processor.process_sofa_exports(cfg, **Recorder().kwargs) is True
+        return seen
+
+    def test_settings_reach_the_backend(self, tmp_path, monkeypatch):
+        c = self._common(tmp_path, monkeypatch, {"lf_mode": "Single curve", "xover_auto": False,
+                                                 "xover_per_direction": 420.0})
+        assert (c["lf_mode"], c["lf_crossover_auto"], c["lf_crossover_per_direction"]) == \
+            ("Single curve", False, 420.0)
+
+    def test_missing_settings_fall_back_to_the_factory_defaults(self, tmp_path, monkeypatch):
+        from core.config import load_defaults
+        d = load_defaults()["sofa"]
+        c = self._common(tmp_path, monkeypatch, {})
+        assert (c["lf_mode"], c["lf_crossover_auto"], c["lf_crossover_per_direction"]) == \
+            (d["lf_mode"], d["xover_auto"], d["xover_per_direction"])
+
+
 class TestSofaHrirGateHandoff(TestSofaRigProfileHandoff):
     """sofa.advanced.hrir_reflection_gate reaches generate_sofa.py through the manifest's
     common section, off when absent."""

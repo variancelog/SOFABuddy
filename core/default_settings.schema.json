@@ -63,7 +63,24 @@
           "type": "number",
           "minimum": 500.0,
           "maximum": 1200.0,
-          "description": "Crossover frequency (Hz) for LF extension blending. The synthetic LF signal is spliced in below this frequency; blend width is controlled by advanced.blend_low_oct / blend_high_oct."
+          "description": "Crossover frequency (Hz) for the Single curve LF extension. The synthetic LF signal is spliced in below this frequency; blend width is controlled by advanced.blend_low_oct / blend_high_oct. Not used by the Per-direction mode (see xover_per_direction)."
+        },
+        "lf_mode": {
+          "enum": [
+            "Per-direction",
+            "Single curve"
+          ],
+          "description": "LF extension method (used when lf_extension is on). 'Per-direction' replaces the low end of each direction with the low-frequency response of a simulated head, time-aligned to that direction and joined at the crossover, so left/right level differences and interaural timing survive. 'Single curve' blends one fixed reference curve into every direction (the original method; crossover in xover)."
+        },
+        "xover_auto": {
+          "type": "boolean",
+          "description": "Per-direction mode: choose the crossover per file. Simulated files and datasets whose authors already extended the low end are skipped (no extension); known datasets use the value in data/lf_datasets.json; any other file uses 300 Hz."
+        },
+        "xover_per_direction": {
+          "type": "number",
+          "minimum": 250.0,
+          "maximum": 600.0,
+          "description": "Per-direction mode: crossover frequency (Hz) used when xover_auto is off. The donor response is used at and below this frequency and the file's own response from half an octave above it."
         },
         "uneq": {
           "type": "boolean",

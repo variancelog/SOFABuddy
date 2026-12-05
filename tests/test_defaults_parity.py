@@ -219,6 +219,25 @@ def test_hrir_reflection_gate_is_off_in_json_and_cli():
     assert "hrir_reflection_gate" not in _KNOWN_INTENTIONAL_DIVERGENCES["sofa"]
 
 
+def test_per_direction_lf_arguments_are_synced_with_json():
+    """--lf-crossover-auto and --lf-crossover-per-direction default to the JSON values
+    (only --lf-mode is a documented divergence), and the sofa_processor fallbacks agree."""
+    from core.scripts.generate_sofa import build_parser
+    import inspect
+    from core import sofa_processor
+    sofa = C.load_defaults()["sofa"]
+    cli = vars(build_parser().parse_args([]))
+    assert cli["lf_crossover_auto"] is sofa["xover_auto"] is True
+    assert cli["lf_crossover_per_direction"] == sofa["xover_per_direction"] == 300.0
+    assert sofa["lf_mode"] == "Per-direction"
+    for key in ("lf_crossover_auto", "lf_crossover_per_direction"):
+        assert key not in _KNOWN_INTENTIONAL_DIVERGENCES["sofa"]
+    src = inspect.getsource(sofa_processor)
+    assert f"sofa_cfg.get('lf_mode', '{sofa['lf_mode']}')" in src
+    assert f"sofa_cfg.get('xover_auto', {sofa['xover_auto']})" in src
+    assert f"sofa_cfg.get('xover_per_direction', {sofa['xover_per_direction']})" in src
+
+
 def test_smoothing_keys_are_not_listed_as_intentional_divergences():
     """The synced smoothing dests must never be parked in the
     intentional-divergence table."""
@@ -242,6 +261,9 @@ _SYNCED_SMOOTHING_DESTS = {"var_smooth_profile", "smoothing_window", "smoothing_
 # switches with no JSON twin, ...) have no factory-settings counterpart.
 _SOFA_ARG_TO_JSON = {
     "lf_crossover":      "sofa.xover",
+    "lf_mode":           "sofa.lf_mode",
+    "lf_crossover_auto": "sofa.xover_auto",
+    "lf_crossover_per_direction": "sofa.xover_per_direction",
     "target_radius":     "sofa.distance_m",
     "hrir_length":       "sofa.hrir_length",
     "ild_threshold":     "sofa.ild_threshold",
@@ -309,6 +331,10 @@ _KNOWN_INTENTIONAL_DIVERGENCES = {
         "weighting_mode": ("auto", "Auto",
                            "CLI enums are lowercase; the GUI stores the title-case label "
                            "it shows in the dropdown."),
+        "lf_mode":        ("Single curve", "Per-direction",
+                           "CLI keeps the original single-curve LF extension so existing command "
+                           "lines (and the tests built on the argparse defaults) are unchanged; the "
+                           "GUI factory default is the per-direction method."),
     },
     "dfhrtf": {
         "avg_algo":          ("Arithmetic Mean", "Geo-Arc-Length",

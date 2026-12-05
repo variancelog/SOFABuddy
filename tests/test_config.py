@@ -78,6 +78,41 @@ class TestLoadDefaults:
         assert d["averaging"]["softdtw_gamma_global"] == pytest.approx(0.06)
 
 
+class TestPerDirectionLfKeys:
+    """sofa.lf_mode / xover_auto / xover_per_direction: filled from the defaults when an older
+    settings file lacks them (no schema migration), validated when present."""
+
+    def test_old_settings_file_gets_the_defaults(self, tmp_user_dir):
+        old = {"schema_version": C.SCHEMA_VERSION,
+               "sofa": {"lf_extension": True, "xover": 900.0}}       # as written before these keys existed
+        cfg, warnings = C.load_merged(write_user(tmp_user_dir, old), [])
+        d = C.load_defaults()["sofa"]
+        assert cfg["sofa"]["xover"] == 900.0
+        for key in ("lf_mode", "xover_auto", "xover_per_direction"):
+            assert cfg["sofa"][key] == d[key]
+        assert not warnings
+
+    def test_values_are_validated(self, tmp_user_dir):
+        lo, hi = C.schema_bounds("sofa.xover_per_direction")
+        assert (lo, hi) == (250.0, 600.0)
+        user = {"schema_version": C.SCHEMA_VERSION,
+                "sofa": {"lf_mode": "Banana", "xover_auto": "yes", "xover_per_direction": 5000.0}}
+        cfg, warnings = C.load_merged(write_user(tmp_user_dir, user), [])
+        d = C.load_defaults()["sofa"]
+        assert cfg["sofa"]["lf_mode"] == d["lf_mode"]
+        assert cfg["sofa"]["xover_auto"] == d["xover_auto"]
+        assert cfg["sofa"]["xover_per_direction"] == hi
+        assert len(warnings) == 3
+
+    def test_valid_values_are_kept(self, tmp_user_dir):
+        user = {"schema_version": C.SCHEMA_VERSION,
+                "sofa": {"lf_mode": "Single curve", "xover_auto": False, "xover_per_direction": 450.0}}
+        cfg, warnings = C.load_merged(write_user(tmp_user_dir, user), [])
+        assert (cfg["sofa"]["lf_mode"], cfg["sofa"]["xover_auto"], cfg["sofa"]["xover_per_direction"]) == \
+            ("Single curve", False, 450.0)
+        assert not warnings
+
+
 # ── 2. Deep merge ─────────────────────────────────────────────────────────────
 
 class TestDeepMerge:

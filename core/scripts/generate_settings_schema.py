@@ -58,9 +58,29 @@ DESCRIPTIONS: dict[str, str] = {
         "LF curve (data/lf_ref_mag.txt)."
     ),
     "sofa.xover": (
-        "Crossover frequency (Hz) for LF extension blending. The synthetic LF "
-        "signal is spliced in below this frequency; blend width is controlled "
-        "by advanced.blend_low_oct / blend_high_oct."
+        "Crossover frequency (Hz) for the Single curve LF extension. The synthetic "
+        "LF signal is spliced in below this frequency; blend width is controlled "
+        "by advanced.blend_low_oct / blend_high_oct. Not used by the Per-direction "
+        "mode (see xover_per_direction)."
+    ),
+    "sofa.lf_mode": (
+        "LF extension method (used when lf_extension is on). 'Per-direction' "
+        "replaces the low end of each direction with the low-frequency response "
+        "of a simulated head, time-aligned to that direction and joined at the "
+        "crossover, so left/right level differences and interaural timing "
+        "survive. 'Single curve' blends one fixed reference curve into every "
+        "direction (the original method; crossover in xover)."
+    ),
+    "sofa.xover_auto": (
+        "Per-direction mode: choose the crossover per file. Simulated files and "
+        "datasets whose authors already extended the low end are skipped (no "
+        "extension); known datasets use the value in data/lf_datasets.json; any "
+        "other file uses 300 Hz."
+    ),
+    "sofa.xover_per_direction": (
+        "Per-direction mode: crossover frequency (Hz) used when xover_auto is "
+        "off. The donor response is used at and below this frequency and the "
+        "file's own response from half an octave above it."
     ),
     "sofa.uneq": (
         "Output an un-equalized (raw diffuse-field) SOFA file in addition to "

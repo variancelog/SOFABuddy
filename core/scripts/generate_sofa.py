@@ -25,6 +25,7 @@ from core.geometry_weights import (  # noqa: E402
 from core.sofa_io import read_sofa_robust  # noqa: E402
 from core.rig_profiles import apply_rig_options  # noqa: E402
 from core.hrir_gate import HISTORY_TAG as HRIR_GATE_HISTORY_TAG, apply_hrir_gate_option  # noqa: E402
+from core import lf_donor  # noqa: E402
 
 # ================= R2 CONFIGURATION =================
 PROCESSING_LENGTH = 2048
@@ -99,6 +100,44 @@ def get_blend_weights(freqs, crossover_f, blend_low_oct=0.50, blend_high_oct=0.7
         phase = np.pi * (log_f - log_low) / (log_high - log_low)
         weights[mask_blend] = (1.0 - np.cos(phase)) / 2.0
     return weights
+
+def _extend_per_direction(raw_sofa, H_raw, freqs, target_fs, args, onset_buffer):
+    """Step 6 in Per-direction mode: resolve the crossover (Auto is resolved here,
+    into a local, never written back to args), log which rule fired, and extend.
+    A skipped file, or one the extension cannot be applied to, is returned as is.
+    Returns (H_rep, debug-dump entries)."""
+    auto = bool(getattr(args, 'lf_crossover_auto', True))
+    manual = float(getattr(args, 'lf_crossover_per_direction', 300.0))
+    choice = lf_donor.resolve_crossover(lf_donor.file_attrs(raw_sofa), auto, manual)
+    dbg = dict(lf_mode=lf_donor.PER_DIRECTION, lf_rule=choice.rule,
+               lf_crossover_hz=choice.hz if choice.apply else float('nan'))
+    print(f"   4. Per-direction LF extension: {choice.describe()}.")
+    if not choice.apply:
+        return H_raw, dbg
+    try:
+        donor = lf_donor.load_donor()
+    except FileNotFoundError:
+        print(f"   [!] Skipping LF Extension: donor file data/{lf_donor.DONOR_FILE} not found.")
+        return H_raw, dbg
+    except Exception as e:      # truncated or corrupt file (zip/npy errors have no common type)
+        print(f"   [!] Skipping LF Extension: donor file data/{lf_donor.DONOR_FILE} is unreadable "
+              f"({type(e).__name__}: {e}).")
+        return H_raw, dbg
+    try:
+        pos = lf_donor.spherical_positions(raw_sofa.SourcePosition,
+                                           getattr(raw_sofa, 'SourcePosition_Type', ''))
+        # onset_ref_s: where step 3 put the global onset, so a late reflection can never be aligned to
+        H_rep, d = lf_donor.extend(H_raw, freqs, pos, target_fs, choice.hz, donor=donor,
+                                   onset_ref_s=onset_buffer / target_fs)
+    except ValueError as e:
+        print(f"   [!] Skipping LF Extension: {e}.")
+        return H_raw, dbg
+    print(f"      Donor aligned per direction (polarity {'inverted' if d['pol'] < 0 else 'normal'}, "
+          f"file gain L {d['gain_file_db'][0]:+.2f} / R {d['gain_file_db'][1]:+.2f} dB).")
+    dbg.update(lf_polarity=d['pol'], lf_delay_s=d['tau_s'], lf_gain_file_db=d['gain_file_db'],
+               lf_donor_index=d['donor_index'])
+    return H_rep, dbg
+
 
 def _prepare_master(raw_sofa, target_fs, args):
     """Steps 1-6: everything up to and including the LF splice.
@@ -206,7 +245,14 @@ def _prepare_master(raw_sofa, target_fs, args):
     
     # 6. Low Frequency Extension
     # 6.a. LF Extension Parameters
-    crossover_f = args.lf_crossover
+    # "Per-direction" (core/lf_donor.py) replaces the low end per direction with an
+    # aligned donor response; "Single curve" is the original method below. Only
+    # an extension that is switched on has a mode; without one nothing differs.
+    per_direction = bool(args.lf_extend) and \
+        getattr(args, 'lf_mode', lf_donor.SINGLE_CURVE) == lf_donor.PER_DIRECTION
+    # Per-direction reads the anchor at a fixed frequency, so the DFEQ output level
+    # does not move with the crossover (which Auto picks per file) or when Auto skips.
+    crossover_f = lf_donor.LF_ANCHOR_HZ if per_direction else args.lf_crossover
     idx_xover = np.searchsorted(freqs, crossover_f)
     blend_weights = get_blend_weights(freqs, crossover_f,
                                       blend_low_oct=blend_low_oct,
@@ -220,7 +266,7 @@ def _prepare_master(raw_sofa, target_fs, args):
     # Default target: flat at anchor_level
     target_response = np.ones_like(DF_mag) * anchor_level
     
-    if args.lf_extend:
+    if args.lf_extend and not per_direction:
         base_target = load_lf_target_base("lf_ref_mag.txt", target_fs, N)
         if base_target is not None:
             # Scale target to match anchor_level around crossover
@@ -234,7 +280,10 @@ def _prepare_master(raw_sofa, target_fs, args):
     ##
     # 6.d.2 Apply Minimum Phase LF Splicing
     H_rep = H_raw  # never mutated in place below; no copy needed
-    if args.lf_extend and base_target is not None and scaled_lf_target is not None:
+    lf_dbg = {}
+    if per_direction:
+        H_rep, lf_dbg = _extend_per_direction(raw_sofa, H_raw, freqs, target_fs, args, onset_buffer)
+    if args.lf_extend and not per_direction and base_target is not None and scaled_lf_target is not None:
         print(f"   4. Splicing Ideal LF Response (Crossover: {crossover_f} Hz using Phase Blending)...")
         
         # --- A. Extract Minimum Phase and Excess Phase of Raw HRIR ---
@@ -314,7 +363,8 @@ def _prepare_master(raw_sofa, target_fs, args):
             idx_xover=idx_xover, crossover_f=crossover_f,
             global_onset=global_onset, total_shift=total_shift,
         ))
-        if args.lf_extend and 'scaled_lf_target' in dir() and scaled_lf_target is not None:
+        dbg.update(lf_dbg)
+        if args.lf_extend and not per_direction and 'scaled_lf_target' in dir() and scaled_lf_target is not None:
             dbg.update(dict(
                 scaled_lf_target=scaled_lf_target,
                 excess_phase=excess_phase,
@@ -586,7 +636,20 @@ def build_parser():
     parser.add_argument("--hrir-length", type=int, help="Override output HRIR length (Samples)")
     
     parser.add_argument("--lf-extend", action="store_true")
-    parser.add_argument("--lf-crossover", type=float, default=1000.0)
+    parser.add_argument("--lf-crossover", type=float, default=1000.0,
+                        help="Crossover (Hz) of the Single curve LF extension.")
+    # Per-direction LF extension (core/lf_donor.py), settings sofa.lf_mode /
+    # xover_auto / xover_per_direction. The CLI default stays on the original
+    # method so existing command lines are unchanged; the GUI default is Per-direction.
+    parser.add_argument("--lf-mode", choices=list(lf_donor.LF_MODES), default=lf_donor.SINGLE_CURVE,
+                        help="LF extension method used with --lf-extend: Per-direction (aligned donor "
+                             "response per direction) or Single curve (one fixed curve).")
+    parser.add_argument("--lf-crossover-auto", action=argparse.BooleanOptionalAction, default=True,
+                        help="Per-direction: choose the crossover per file (simulated files and "
+                             "datasets already extended by their authors are skipped; default on, "
+                             "--no-lf-crossover-auto uses --lf-crossover-per-direction).")
+    parser.add_argument("--lf-crossover-per-direction", type=float, default=300.0,
+                        help="Per-direction crossover (Hz, 250-600) used when Auto is off.")
 
     parser.add_argument("--harmonize-radius", action="store_true")
     parser.add_argument("--target-radius", type=float, default=1.2)

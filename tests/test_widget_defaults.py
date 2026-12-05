@@ -120,13 +120,56 @@ def test_every_factory_key_is_surfaced_or_documented_json_only(section, cls, qtb
 # --------------------------------------------------------------------------- #
 # Dependent enable-state derived from the (now correct) defaults
 # --------------------------------------------------------------------------- #
-def test_sofa_xover_slider_enable_state_tracks_lf_extension(qtbot):
-    """`lf_extension` defaults to True, so the crossover slider must be live at
-    construction. Regression guard for the hand-set `setEnabled(False)` that
-    used to desync from the factory default."""
+def _lf_state(tab):
+    """What the LF controls show: (method enabled, auto enabled, visible slider, that slider enabled)."""
+    pd = tab.dd_lf_mode.get_value() == "Per-direction"
+    slider = tab.slider_xover_pd if pd else tab.slider_xover
+    other = tab.slider_xover if pd else tab.slider_xover_pd
+    assert slider.isVisibleTo(tab.container) and not other.isVisibleTo(tab.container)
+    on = lambda w: w.isEnabledTo(tab.container)
+    return on(tab.dd_lf_mode), on(tab.btn_xover_auto), on(slider)
+
+
+def test_sofa_xover_slider_enable_state_follows_method_and_auto(qtbot):
+    """DELIBERATE CHANGE of the old rule (slider live whenever Extend LF is on): the slider shown
+    belongs to the current LF method, and in Per-direction mode it is disabled while Auto applies.
+    Defaults: Extend LF on, Per-direction, Auto on -> method and Auto live, slider off."""
     tab = SofaTab()
     qtbot.addWidget(tab)
-    lf_default = C.load_defaults()["sofa"]["lf_extension"]
-    assert tab.btn_lf.get_value() is lf_default
-    # isEnabledTo() ignores the (disabled-by-default) parent container.
-    assert tab.slider_xover.isEnabledTo(tab.container) is lf_default
+    d = C.load_defaults()["sofa"]
+    assert (d["lf_extension"], d["lf_mode"], d["xover_auto"]) == (True, "Per-direction", True)
+    assert _lf_state(tab) == (True, True, False)
+    tab.set_config({"xover_auto": False})
+    assert _lf_state(tab) == (True, True, True)                       # Auto off: manual slider live
+    tab.set_config({"lf_mode": "Single curve"})
+    assert _lf_state(tab) == (True, False, True)                      # Single curve: no Auto, its own slider
+    tab.set_config({"lf_extension": False, "lf_mode": "Per-direction", "xover_auto": False})
+    assert _lf_state(tab) == (False, False, False)                    # Extend LF off: everything off
+
+
+def test_sofa_lf_controls_react_to_user_changes(qtbot):
+    tab = SofaTab()
+    qtbot.addWidget(tab)
+    tab.btn_xover_auto.setChecked(False)
+    assert _lf_state(tab) == (True, True, True)
+    tab.dd_lf_mode.setCurrentIndex(tab.dd_lf_mode.findText("Single curve"))
+    assert _lf_state(tab) == (True, False, True)
+    tab.btn_lf.setChecked(False)
+    assert _lf_state(tab) == (False, False, False)
+
+
+def test_sofa_lf_keys_round_trip_through_get_and_set_config(qtbot):
+    tab = SofaTab()
+    qtbot.addWidget(tab)
+    want = {"lf_mode": "Single curve", "xover_auto": False, "xover_per_direction": 420.0, "xover": 900.0}
+    tab.set_config(want)
+    got = tab.get_config()
+    assert {k: got[k] for k in want} == want
+    other = SofaTab()
+    qtbot.addWidget(other)
+    other.set_config(got)
+    assert other.get_config() == got
+    for key, (lo, hi) in {"xover_per_direction": C.schema_bounds("sofa.xover_per_direction"),
+                          "xover": C.schema_bounds("sofa.xover")}.items():
+        tab.set_config({key: hi + 1000})
+        assert tab.get_config()[key] <= hi                           # slider clamps to the schema bounds
