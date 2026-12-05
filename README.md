@@ -6,9 +6,9 @@ A desktop GUI for mastering SOFA HRTF files and extracting diffuse-field HRTF (D
 
 ## Screenshots
 
-![Files Tab](SofaBuddy_Tab1_Files_v3.png)
-![SOFA Tab](SofaBuddy_Tab2_SOFA_v2.png)
-![DFHRTF Tab](SofaBuddy_Tab3_DFHRTF_v2.png)
+![Files Tab](SOFABuddy_Tab1_Files_v1.0.0.png)
+![SOFA Tab](SOFABuddy_Tab2_SOFA_v1.0.0.png)
+![DFHRTF Tab](SOFABuddy_Tab3_DFHRTF_v1.0.0.png)
 
 ## Features
 
@@ -98,7 +98,7 @@ With **Auto Crossover** on, Per-direction picks the crossover for each file: a s
 
 ### DFHRTF Tab
 
-Controls DFHRTF extraction and averaging. Toggle **DFHRTF Outputs** on to enable. When SOFA Outputs are also enabled the mastered SOFAs are used as the source (files whose mastering failed are skipped, never silently analyzed raw); otherwise the raw imported files are used.
+Controls DFHRTF extraction and averaging. Toggle **DFHRTF Outputs** on to enable. When SOFA Outputs are also enabled the mastered SOFAs are used as the source (files whose mastering failed are skipped, never silently analyzed raw); otherwise the raw imported files are used. DFHRTF uses the mastered files this batch wrote: the un-EQ'd output at the lowest ticked samplerate (the DF-EQ'd one only if no un-EQ'd output was made).
 
 **Text Outputs**
 
