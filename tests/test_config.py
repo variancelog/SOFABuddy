@@ -309,7 +309,7 @@ class TestAtomicRoundTrip:
         assert reloaded["sofa"]["xover"] == pytest.approx(xover)
         assert reloaded["averaging"]["num_points"] == 256
         # schema_version must be written
-        assert reloaded["schema_version"] == C.SCHEMA_VERSION == 3
+        assert reloaded["schema_version"] == C.SCHEMA_VERSION == 4
 
     def test_files_never_written_to_disk(self, tmp_user_dir, monkeypatch):
         mgr = C.ConfigManager()

@@ -69,7 +69,7 @@ def process_sofa_exports(config, progress_callback, log_callback, error_callback
         common = {
             "processing_length": int(sofa_adv.get('processing_length', 2048)),
             "norm_target_db":    float(sofa_adv.get('norm_target_db', -1.0)),
-            "onset_buffer":      int(sofa_adv.get('onset_buffer', 32)),
+            "onset_buffer":      int(sofa_adv.get('onset_buffer', 64)),
             "onset_threshold":   float(sofa_adv.get('onset_threshold_ratio', 0.05)),
             "blend_low_oct":     float(sofa_adv.get('blend_low_oct', 0.33)),
             "blend_high_oct":    float(sofa_adv.get('blend_high_oct', 1.0)),

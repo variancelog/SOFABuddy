@@ -1,6 +1,6 @@
 {
   "$schema": "./default_settings.schema.json",
-  "schema_version": 3,
+  "schema_version": 4,
   "output": {
     "default": true,
     "folder": ""
@@ -26,7 +26,7 @@
     "advanced": {
       "processing_length": 2048,
       "norm_target_db": -1.0,
-      "onset_buffer": 32,
+      "onset_buffer": 64,
       "onset_threshold_ratio": 0.05,
       "blend_low_oct": 0.33,
       "blend_high_oct": 1.0,

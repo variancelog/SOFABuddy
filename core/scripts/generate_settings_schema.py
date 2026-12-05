@@ -106,7 +106,7 @@ DESCRIPTIONS: dict[str, str] = {
         "How the output HRIR length is chosen. Auto keeps the response about 10.7 ms "
         "long at every output sample rate (512 samples at 44.1 and 48 kHz, 1024 at "
         "96 kHz); Manual uses sofa.hrir_length for every rate. A longer output has no "
-        "latency cost because the arrival stays at sample 32. Default Auto."
+        "latency cost because the arrival stays at the same sample. Default Auto."
     ),
     "sofa.hrir_length": (
         "Output HRIR length in samples after processing and windowing, used when "

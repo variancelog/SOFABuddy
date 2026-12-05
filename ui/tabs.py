@@ -526,7 +526,7 @@ class SofaTab(QWidget):
         self.dd_length_mode = FlameDropdown("HRIR Length")
         self.dd_length_mode.setToolTip(
             "<p><b>Auto</b>: keeps the response about 10.7 ms long: 512 samples at 44.1/48 kHz, "
-            "1024 at 96 kHz. There is no latency cost, because the arrival stays at sample 32. "
+            "1024 at 96 kHz. There is no latency cost, because the arrival stays at the same sample. "
             "<b>Manual</b>: use the slider's length for every samplerate.</p>"
         )
         self.dd_length_mode.addItems(list(HRIR_LENGTH_MODES))

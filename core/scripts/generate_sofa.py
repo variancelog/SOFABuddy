@@ -31,7 +31,7 @@ from core import lf_donor  # noqa: E402
 PROCESSING_LENGTH = 2048
 OUTPUT_LENGTH = 512
 NORM_TARGET_DB = -1.0
-DEFAULT_ONSET_BUFFER = 32 # Samples of silence before the aligned impulse starts
+DEFAULT_ONSET_BUFFER = 64 # Samples of silence before the aligned impulse starts
 # =================================================
 
 

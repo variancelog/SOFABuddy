@@ -47,7 +47,7 @@ _RETIRED_KEYS = (
     "dfhrtf.advanced.hybrid_spline_smoothness",
 )
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # ── JSON-schema bounds reader ─────────────────────────────────────────────────
 
@@ -528,8 +528,27 @@ def _migrate(cfg: dict, from_version: int, notices: list | None = None) -> dict:
         _migrate_v1_to_v2(cfg, notices)
     if from_version < 3:
         _migrate_v2_to_v3(cfg)
+    if from_version < 4:
+        _migrate_v3_to_v4(cfg)
     cfg["schema_version"] = SCHEMA_VERSION
     return cfg
+
+
+def _migrate_v3_to_v4(cfg: dict) -> None:
+    """v3 -> v4: the sofa.advanced.onset_buffer default rose from 32 to 64.
+    The setting has no GUI control and ConfigManager.save() writes the whole
+    config, so a saved 32 is almost always the old default; move it to 64.
+    Any other value was set by hand and is kept."""
+    sofa = cfg.get("sofa")
+    adv = sofa.get("advanced") if isinstance(sofa, dict) else None
+    if not isinstance(adv, dict):
+        return  # absent section: the defaults merge supplies 64
+    try:
+        old = float(adv["onset_buffer"])
+    except (KeyError, TypeError, ValueError):
+        return
+    if old == 32.0:
+        adv["onset_buffer"] = 64
 
 
 def _migrate_v2_to_v3(cfg: dict) -> None:

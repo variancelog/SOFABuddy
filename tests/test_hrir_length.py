@@ -34,7 +34,7 @@ def _load(tmp_path, sofa, version=2):
 
 
 def test_schema_version_bumped_and_default_is_auto():
-    assert C.SCHEMA_VERSION == 3
+    assert C.SCHEMA_VERSION >= 3
     assert C.load_defaults()["sofa"]["hrir_length_mode"] == "Auto"
 
 
@@ -55,6 +55,31 @@ def test_old_file_with_changed_length_keeps_it_as_manual(tmp_path):
 def test_current_version_file_is_not_remigrated(tmp_path):
     s = _load(tmp_path, {"hrir_length": 384.0, "hrir_length_mode": "Auto"}, version=3)
     assert s["hrir_length_mode"] == "Auto"
+
+
+def _load_adv(tmp_path, adv, version):
+    p = tmp_path / "user_settings.json"
+    p.write_text(json.dumps({"schema_version": version, "sofa": {"advanced": adv}}), encoding="utf-8")
+    return C.load_merged(str(p), [])[0]["sofa"]["advanced"]
+
+
+def test_v3_file_with_old_default_onset_buffer_moves_to_64(tmp_path):
+    assert C.SCHEMA_VERSION == 4
+    assert C.load_defaults()["sofa"]["advanced"]["onset_buffer"] == 64
+    assert _load_adv(tmp_path, {"onset_buffer": 32}, 3)["onset_buffer"] == 64
+
+
+def test_v3_file_with_custom_onset_buffer_keeps_it(tmp_path):
+    assert _load_adv(tmp_path, {"onset_buffer": 48}, 3)["onset_buffer"] == 48
+
+
+def test_older_files_also_get_onset_buffer_64(tmp_path):
+    assert _load_adv(tmp_path, {"onset_buffer": 32}, 2)["onset_buffer"] == 64
+    assert _load_adv(tmp_path, {"onset_buffer": 32}, 1)["onset_buffer"] == 64
+
+
+def test_v4_file_with_32_is_not_remigrated(tmp_path):
+    assert _load_adv(tmp_path, {"onset_buffer": 32}, 4)["onset_buffer"] == 32
 
 
 def test_invalid_mode_reverts_to_default():

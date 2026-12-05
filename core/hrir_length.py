@@ -2,7 +2,7 @@
 
 The length an HRIR needs is set by time (about 10.7 ms), not by samples, so Auto
 scales it with the output sample rate.  Longer outputs cost no latency: the
-arrival stays at sample 32 (onset_buffer).  Pure Python, so the UI and
+arrival stays at the same sample (onset_buffer).  Pure Python, so the UI and
 sofa_processor can both import it cheaply.
 """
 import math
