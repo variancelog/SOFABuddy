@@ -188,8 +188,8 @@ ARI = dict(DatabaseName="ARI", Origin="http://www.kfs.oeaw.ac.at/hrtf", History=
 FINGERPRINTS = {
     # dataset id -> (file attributes as found in the real files, expected crossover or None for skip)
     "ARI-A": (dict(ARI, Title="HRTF"), 400.0),
-    "ARI-B": (dict(ARI, Title="HRTF B"), 315.0),
-    "ARI-C": (dict(ARI, Title="HRTF C"), 315.0),
+    "ARI-B": (dict(ARI, Title="HRTF B"), 400.0),
+    "ARI-C": (dict(ARI, Title="HRTF C"), 400.0),
     "SONICOM": (dict(Title="HRTF C", Origin="Acoustically measured", DatabaseName="AXD HRTF database",
                      History="Measured and created with AMTatARI", ApplicationName="AMTatARI"), 250.0),
     "BILI": (dict(Title="1105", Origin="http://www.hrtf.ircam.fr", DatabaseName="IRCAM BILI",
@@ -232,7 +232,7 @@ class TestCrossoverChoice:
         sonicom = LD.resolve_crossover(FINGERPRINTS["SONICOM"][0], True, 300.0)
         ari_c = LD.resolve_crossover(FINGERPRINTS["ARI-C"][0], True, 300.0)
         assert "SONICOM" in sonicom.why and "ARI-C" not in sonicom.why and sonicom.hz == 250.0
-        assert "ARI-C" in ari_c.why and ari_c.hz == 315.0
+        assert "ARI-C" in ari_c.why and ari_c.hz == 400.0
 
     def test_simulated_metadata_is_skipped_before_the_table(self):
         for attrs in (dict(History="numerically simulated data", ApplicationName="Mesh2HRTF"),
@@ -554,7 +554,7 @@ def _half_octave_ripple(ir, fs, lo=300.0, hi=2500.0, n=4096):
 @pytest.mark.needs_sofa_fixtures
 @pytest.mark.skipif(not _have, reason="no real .sofa fixtures in tests/data/sofa/")
 class TestRealFiles:
-    @pytest.mark.parametrize("name, fx", [("measured_HUTUBS.sofa", 300.0), ("measured_ARI.sofa", 315.0),
+    @pytest.mark.parametrize("name, fx", [("measured_HUTUBS.sofa", 300.0), ("measured_ARI.sofa", 400.0),
                                           ("measured_BILI.sofa", 350.0)])
     def test_output_is_clean_at_256_samples(self, name, fx, per_direction_args, tmp_path):
         from core.sofa_io import read_sofa_robust

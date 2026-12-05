@@ -89,8 +89,7 @@ With **Auto Crossover** on, Per-direction picks the crossover for each file: a s
 
 | Dataset | Auto crossover |
 |---|---|
-| ARI-A | 400 Hz |
-| ARI-B, ARI-C | 315 Hz |
+| ARI-A, ARI-B, ARI-C | 400 Hz |
 | BILI | 350 Hz |
 | SONICOM, COAT, LISTEN, SS2 | 250 Hz |
 | HUTUBS, FABIAN (measured), RIEC | skipped |

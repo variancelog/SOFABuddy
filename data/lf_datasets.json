@@ -22,7 +22,7 @@
         "DatabaseName=ARI",
         "Title=HRTF B"
       ],
-      "crossover_hz": 315
+      "crossover_hz": 400
     },
     {
       "id": "ARI-C",
@@ -30,7 +30,7 @@
         "DatabaseName=ARI",
         "Title=HRTF C"
       ],
-      "crossover_hz": 315
+      "crossover_hz": 400
     },
     {
       "id": "SONICOM",
