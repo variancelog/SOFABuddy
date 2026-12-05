@@ -28,12 +28,15 @@ class ProcessingWorker(QThread):
                 return self._is_stopped
 
             # 1. Run SOFA Processing
+            # Messages already name their stage ("SOFA chunk ...", "DFHRTF chunk ...").
+            sofa_results = {}  # raw input -> mastered outputs written this batch
             sofa_success = process_sofa_exports(
                 self.config, 
-                lambda p, m: self.progress.emit(int(p * 0.5), f"SOFA: {m}"),
+                lambda p, m: self.progress.emit(int(p * 0.5), m),
                 self.log.emit, 
                 self.error.emit,
-                stop_checker
+                stop_checker,
+                results=sofa_results
             )
             
             if self._is_stopped:
@@ -48,10 +51,11 @@ class ProcessingWorker(QThread):
             # 2. Run DFHRTF Analysis
             dfhrtf_success = process_dfhrtf_exports(
                 self.config,
-                lambda p, m: self.progress.emit(50 + int(p * 0.5), f"DFHRTF: {m}"),
+                lambda p, m: self.progress.emit(50 + int(p * 0.5), m),
                 self.log.emit,
                 self.error.emit,
-                stop_checker
+                stop_checker,
+                sofa_results=sofa_results
             )
             
             if self._is_stopped:

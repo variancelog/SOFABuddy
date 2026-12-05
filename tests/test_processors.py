@@ -325,43 +325,151 @@ class TestSofaAllFailAbort:
 # --------------------------------------------------------------------------- #
 # DFHRTF input resolution
 # --------------------------------------------------------------------------- #
+def sofa_result(mastered_dir, name, sr, eq="uneq"):
+    """One entry of the results dict process_sofa_exports hands to DFHRTF."""
+    return {"output": str(mastered_dir / name), "samplerate": sr, "eq": eq}
+
+
+class OkChunkSpy(ChunkSpy):
+    """run_chunks_parallel stand-in that marks jobs ok like the real one does on
+    [JOB OK]; `failing` holds output file names whose job 'failed'."""
+
+    def __init__(self, failing=()):
+        super().__init__()
+        self.failing = set(failing)
+
+    def __call__(self, chunk_specs, *args, **kwargs):
+        for chunk in chunk_specs:
+            for job in chunk["jobs"]:
+                if os.path.basename(job["output"]) not in self.failing:
+                    job["ok"] = True
+        return super().__call__(chunk_specs, *args, **kwargs)
+
+
 class TestDfhrtfInputResolution:
-    def test_missing_mastered_dir_skips_input_and_never_falls_back_to_raw(
+    def test_no_sofa_results_skips_input_and_never_falls_back_to_raw(
             self, spies, tmp_path, synthetic_sofa_file):
-        """SOFA mastering enabled + nothing in sofa_mastered/ => the raw input is
+        """SOFA mastering enabled + nothing mastered this batch => the raw input is
         skipped with a log line, not silently analyzed raw."""
         raw = synthetic_sofa_file(tmp_path / "subject01.sofa")
         cfg = make_config([raw], sofa_enabled=True)
         rec = Recorder()
 
-        assert dfhrtf_processor.process_dfhrtf_exports(cfg, **rec.kwargs) is True
+        assert dfhrtf_processor.process_dfhrtf_exports(cfg, **rec.kwargs, sofa_results={}) is True
         assert rec.logged("Skipping subject01: no mastered SOFA found")
         assert not spies["dfhrtf"].called
 
-    def test_empty_mastered_dir_skips_input(self, spies, tmp_path, synthetic_sofa_file):
-        raw = synthetic_sofa_file(tmp_path / "subject01.sofa")
-        (tmp_path / dfhrtf_processor.SOFA_MASTERED_DIR).mkdir()
-        cfg = make_config([raw], sofa_enabled=True)
-        rec = Recorder()
-
-        assert dfhrtf_processor.process_dfhrtf_exports(cfg, **rec.kwargs) is True
-        assert rec.logged("Skipping subject01: no mastered SOFA found")
-        assert not spies["dfhrtf"].called
-
-    def test_mastered_sofa_is_preferred_over_raw_and_uneq_wins(
-            self, spies, tmp_path, synthetic_sofa_file):
+    def test_stale_files_on_disk_are_never_used(self, spies, tmp_path, synthetic_sofa_file):
         raw = synthetic_sofa_file(tmp_path / "subject01.sofa")
         mastered = tmp_path / dfhrtf_processor.SOFA_MASTERED_DIR
         mastered.mkdir()
         (mastered / "subject01_44100_uneq.sofa").write_bytes(b"")
-        (mastered / "subject01_48000_dfeq.sofa").write_bytes(b"")
         cfg = make_config([raw], sofa_enabled=True)
         rec = Recorder()
 
-        assert dfhrtf_processor.process_dfhrtf_exports(cfg, **rec.kwargs) is True
+        assert dfhrtf_processor.process_dfhrtf_exports(cfg, **rec.kwargs, sofa_results={}) is True
+        assert rec.logged("Skipping subject01: no mastered SOFA found")
+        assert not spies["dfhrtf"].called
+
+    def test_uneq_preferred_and_sr_label_from_job_data(
+            self, spies, tmp_path, synthetic_sofa_file):
+        raw = synthetic_sofa_file(tmp_path / "subject01.sofa")
+        m = tmp_path / dfhrtf_processor.SOFA_MASTERED_DIR
+        results = {raw: [
+            sofa_result(m, "x_44100_dfeq.sofa", 44100, "dfeq"),
+            sofa_result(m, "x_48000_uneq.sofa", 48000, "uneq"),
+        ]}
+        cfg = make_config([raw], sofa_enabled=True)
+        rec = Recorder()
+
+        assert dfhrtf_processor.process_dfhrtf_exports(
+            cfg, **rec.kwargs, sofa_results=results) is True
         jobs = spies["dfhrtf"].jobs
-        assert [j["input"] for j in jobs] == [str(mastered / "subject01_44100_uneq.sofa")]
-        assert raw not in [j["input"] for j in jobs]
+        assert [j["input"] for j in jobs] == [str(m / "x_48000_uneq.sofa")]
+        # sr_label comes from the job data and lands in the output name
+        assert any("_48000_" in os.path.basename(v) for k, v in jobs[0].items()
+                   if k.startswith("text_out") and isinstance(v, str))
+
+    def test_dfeq_used_only_when_no_uneq(self, spies, tmp_path, synthetic_sofa_file):
+        raw = synthetic_sofa_file(tmp_path / "subject01.sofa")
+        m = tmp_path / dfhrtf_processor.SOFA_MASTERED_DIR
+        results = {raw: [sofa_result(m, "a.sofa", 48000, "dfeq"),
+                         sofa_result(m, "b.sofa", 44100, "dfeq")]}
+        cfg = make_config([raw], sofa_enabled=True)
+
+        dfhrtf_processor.process_dfhrtf_exports(
+            cfg, **Recorder().kwargs, sofa_results=results)
+        assert [j["input"] for j in spies["dfhrtf"].jobs] == [str(m / "b.sofa")]
+
+    def test_lowest_selected_rate_is_chosen(self, spies, tmp_path, synthetic_sofa_file):
+        raw = synthetic_sofa_file(tmp_path / "subject01.sofa")
+        sofa_spy = OkChunkSpy()
+        sofa_processor.run_chunks_parallel = sofa_spy  # restored by the autouse monkeypatch
+        cfg = make_config([raw], samplerates=(96000, 44100, 48000))
+        results = {}
+        assert sofa_processor.process_sofa_exports(cfg, **Recorder().kwargs, results=results)
+        assert len(results[raw]) == 3
+
+        assert dfhrtf_processor.process_dfhrtf_exports(
+            cfg, **Recorder().kwargs, sofa_results=results)
+        [job] = spies["dfhrtf"].jobs
+        assert os.path.basename(job["input"]) == "subject01_44100_uneq.sofa"
+
+    def test_second_run_with_new_template_uses_its_own_files(
+            self, spies, tmp_path, synthetic_sofa_file):
+        raw = synthetic_sofa_file(tmp_path / "subject01.sofa")
+        sofa_processor.run_chunks_parallel = OkChunkSpy()
+        m = tmp_path / dfhrtf_processor.SOFA_MASTERED_DIR
+
+        cfg1 = make_config([raw])
+        cfg1["sofa"]["naming"] = "{filename}_lf_{samplerate}_{eq}"
+        r1 = {}
+        sofa_processor.process_sofa_exports(cfg1, **Recorder().kwargs, results=r1)
+        for o in r1[raw]:
+            open(o["output"], "wb").close()  # leftovers from the first run
+
+        cfg2 = make_config([raw])
+        cfg2["sofa"]["naming"] = "{filename}_nolf_{samplerate}_{eq}"
+        r2 = {}
+        sofa_processor.run_chunks_parallel = OkChunkSpy()
+        sofa_processor.process_sofa_exports(cfg2, **Recorder().kwargs, results=r2)
+
+        assert dfhrtf_processor.process_dfhrtf_exports(
+            cfg2, **Recorder().kwargs, sofa_results=r2) is True
+        assert [j["input"] for j in spies["dfhrtf"].jobs] == [
+            str(m / "subject01_nolf_48000_uneq.sofa")]
+
+    def test_failed_sofa_job_skips_input_even_with_old_file_present(
+            self, spies, tmp_path, synthetic_sofa_file):
+        good = synthetic_sofa_file(tmp_path / "good.sofa")
+        bad = synthetic_sofa_file(tmp_path / "bad.sofa")
+        m = tmp_path / dfhrtf_processor.SOFA_MASTERED_DIR
+        m.mkdir(exist_ok=True)
+        (m / "bad_48000_uneq.sofa").write_bytes(b"")  # stale from an earlier run
+        sofa_processor.run_chunks_parallel = OkChunkSpy(failing={"bad_48000_uneq.sofa"})
+        cfg = make_config([good, bad])
+        results = {}
+        rec = Recorder()
+
+        assert sofa_processor.process_sofa_exports(cfg, **rec.kwargs, results=results)
+        assert bad not in results
+        assert dfhrtf_processor.process_dfhrtf_exports(
+            cfg, **rec.kwargs, sofa_results=results) is True
+        assert rec.logged("Skipping bad: no mastered SOFA found")
+        assert [j["input"] for j in spies["dfhrtf"].jobs] == [str(m / "good_48000_uneq.sofa")]
+
+    def test_substring_names_each_get_their_own_file(self, spies, tmp_path, synthetic_sofa_file):
+        a = synthetic_sofa_file(tmp_path / "P0001.sofa")
+        b = synthetic_sofa_file(tmp_path / "P00010.sofa")
+        sofa_processor.run_chunks_parallel = OkChunkSpy()
+        cfg = make_config([a, b])
+        results = {}
+        sofa_processor.process_sofa_exports(cfg, **Recorder().kwargs, results=results)
+
+        dfhrtf_processor.process_dfhrtf_exports(
+            cfg, **Recorder().kwargs, sofa_results=results)
+        names = [os.path.basename(j["input"]) for j in spies["dfhrtf"].jobs]
+        assert names == ["P0001_48000_uneq.sofa", "P00010_48000_uneq.sofa"]
 
     def test_sofa_disabled_uses_raw_inputs(self, spies, tmp_path):
         files = touch_inputs(tmp_path, ["a.sofa", "b.sofa"])

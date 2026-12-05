@@ -330,3 +330,25 @@ class TestSanitizeRoomType:
         s.GLOBAL_RoomType = "some custom room"
         sanitize_sofa(s)
         assert s.GLOBAL_RoomType == "some custom room"
+
+
+# ---------------------------------------------------------------------------
+# Per-job success marking: order pairing is cross-checked against input paths
+# ---------------------------------------------------------------------------
+
+def test_mark_ok_jobs_pairs_by_order_and_input():
+    from core.subprocess_utils import _mark_ok_jobs, _parse_job_outcomes
+    jobs = [{"input": r"C:\d\a.sofa"}, {"input": r"C:\d\a.sofa"}, {"input": r"C:\d\b.sofa"}]
+    lines = [r"[JOB OK] C:\d\a.sofa", r"[JOB FAIL] C:\d\a.sofa: boom", r"[JOB OK] C:\d\b.sofa"]
+    _mark_ok_jobs(jobs, _parse_job_outcomes(lines))
+    assert [j.get("ok", False) for j in jobs] == [True, False, True]
+
+
+def test_mark_ok_jobs_stops_at_first_mismatch():
+    """A lost sentinel must not shift later OKs onto the wrong jobs."""
+    from core.subprocess_utils import _mark_ok_jobs, _parse_job_outcomes
+    jobs = [{"input": "a.sofa"}, {"input": "b.sofa"}, {"input": "c.sofa"}]
+    # b's line was lost; c's OK would otherwise be credited to b.
+    lines = ["[JOB OK] a.sofa", "[JOB OK] c.sofa"]
+    _mark_ok_jobs(jobs, _parse_job_outcomes(lines))
+    assert [j.get("ok", False) for j in jobs] == [True, False, False]

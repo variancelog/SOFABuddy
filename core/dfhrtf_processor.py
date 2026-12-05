@@ -1,6 +1,5 @@
 import os
 import sys
-import glob
 import shutil
 import tempfile
 import numpy as np
@@ -119,7 +118,8 @@ def run_averaging(file_list, algo_name, exclude_outliers, output_path, delimiter
     except Exception as e:
         log_callback(f" [!] Averaging Error: {str(e)}")
 
-def process_dfhrtf_exports(config, progress_callback, log_callback, error_callback, stop_checker=None):
+def process_dfhrtf_exports(config, progress_callback, log_callback, error_callback, stop_checker=None,
+                           sofa_results=None):
     """
     Main processing logic for DFHRTF exports.
     Analyzes SOFA files and generates text/graph data. Jobs are built
@@ -128,6 +128,10 @@ def process_dfhrtf_exports(config, progress_callback, log_callback, error_callba
     grouped into contiguous chunks and run as generate_dfhrtf.py --manifest
     subprocesses through a bounded thread pool (see
     core.subprocess_utils.run_chunks_parallel).
+
+    sofa_results: the dict process_sofa_exports filled for this batch (raw input
+    path -> mastered outputs written). Required when sofa.enabled; inputs
+    without an entry are skipped.
     """
     try:
         df_cfg = config.get('dfhrtf', {})
@@ -174,43 +178,29 @@ def process_dfhrtf_exports(config, progress_callback, log_callback, error_callba
         sofa_cfg = config.get('sofa', {})
 
         if sofa_cfg.get('enabled'):
-            log_callback("DFHRTF: Searching for generated mastered SOFA files...")
+            # Use the mastered files this batch produced (sofa_results, from
+            # process_sofa_exports); never glob sofa_mastered/, which may hold
+            # stale files from earlier runs with other filename templates.
+            # DFHRTF only analyses up to 20 kHz, so the lowest selected rate is
+            # enough; the uneq file is preferred because DFHRTF computes its own DF.
+            log_callback("DFHRTF: Selecting this batch's mastered SOFA files...")
             for raw_path in files:
                 if stop_checker and stop_checker(): return False
                 base_name = os.path.splitext(os.path.basename(raw_path))[0]
                 src_dir = os.path.dirname(raw_path)
 
-                # Mastered SOFAs live where sofa_processor wrote them
-                base_dir = src_dir if use_default else custom_dir
-                mastered_dir = os.path.join(base_dir, SOFA_MASTERED_DIR)
-
-                if not os.path.exists(mastered_dir):
+                outputs = (sofa_results or {}).get(raw_path, [])
+                if not outputs:
                     log_callback(
                         f" [!] Skipping {base_name}: no mastered SOFA found "
                         f"(mastering likely failed)."
                     )
                     continue
 
-                pattern = os.path.join(mastered_dir, f"*{base_name}*.sofa")
-                candidates = glob.glob(pattern)
-                if not candidates:
-                    log_callback(
-                        f" [!] Skipping {base_name}: no mastered SOFA found "
-                        f"(mastering likely failed)."
-                    )
-                    continue
-
-                uneq_candidates = [c for c in candidates if "uneq" in c.lower()]
-                target_list = uneq_candidates if uneq_candidates else candidates
-
-                def get_sr(path):
-                    import re
-                    match = re.search(r'(\d+)', os.path.basename(path))
-                    return int(match.group(1)) if match else 0
-
-                target_list.sort(key=get_sr, reverse=True)
-                target_path = target_list[0]
-                resolved_inputs.append((target_path, base_name, str(get_sr(target_path)), src_dir))
+                uneq_outputs = [o for o in outputs if o.get('eq') == 'uneq']
+                chosen = min(uneq_outputs or outputs, key=lambda o: int(o['samplerate']))
+                resolved_inputs.append(
+                    (chosen['output'], base_name, str(chosen['samplerate']), src_dir))
         else:
             for f in files:
                 if stop_checker and stop_checker(): return False

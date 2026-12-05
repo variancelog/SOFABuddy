@@ -28,6 +28,10 @@
 - **New Hybrid defaults**: `hybrid_xover_hz` 7350 -> 6000, `hybrid_xover_width_oct` 0.08 -> 0.20, `hybrid_tv_weight` 0.65 -> 0.60 and `hybrid_s_min` 4.0 -> 2.5 (in `default_settings.json`, `--hybrid-*` and the code fallbacks alike).
 
 
+### Fixed
+- **DFHRTF now analyses the mastered SOFA files made by the same batch.** It used to glob `sofa_mastered/` for any file whose name contained the input's name, so a second run with a different SOFA filename template could be fed from the first run's leftover files, an input whose SOFA job failed could still be analysed from an old file, and names such as P0001 and P00010 could collide. The sample rate was also guessed from the first number in the filename. SOFA mastering now reports which outputs it wrote (per input, with rate and EQ kind), and DFHRTF picks the uneq output at the lowest selected rate (44.1 kHz when ticked; DFHRTF only goes to 20 kHz), falling back to the dfeq file only if no uneq output exists. Inputs without a successful mastered output are skipped.
+- The GUI log showed each progress line twice, and as "DFHRTF: DFHRTF chunk ...". The extra duplicate line at the end of every chunk is gone and the doubled stage prefix removed.
+
 ## v0.8.0 (2026-11-27)
 
 ### Added

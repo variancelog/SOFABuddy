@@ -11,7 +11,8 @@ from core.subprocess_utils import (
     effective_chunk_size, blas_guarded_env,
 )
 
-def process_sofa_exports(config, progress_callback, log_callback, error_callback, stop_checker=None):
+def process_sofa_exports(config, progress_callback, log_callback, error_callback, stop_checker=None,
+                         results=None):
     """
     Main processing logic for SOFA exports.
     Breaks the UI config into individual per-file jobs (one per file x
@@ -20,6 +21,12 @@ def process_sofa_exports(config, progress_callback, log_callback, error_callback
     bounded thread pool (core.subprocess_utils.run_chunks_parallel). This
     amortizes interpreter/import startup cost across a chunk while still
     running multiple chunks concurrently.
+
+    results: optional dict the caller passes in; on return it maps each raw
+    input path to the list of outputs that were actually written this run, as
+    {'output', 'samplerate', 'eq'} dicts ('eq' is 'uneq' or 'dfeq'). DFHRTF uses
+    it to pick this batch's mastered file instead of globbing the folder. It is
+    never part of the saved config.
     """
     try:
         files = config.get('files', [])
@@ -132,6 +139,7 @@ def process_sofa_exports(config, progress_callback, log_callback, error_callback
                         'output': out_path,
                         'target_fs': sr,
                         'dfeq': dfeq_on,
+                        'eq': eq_label,
                         'hrir_length': resolve_hrir_length(
                             sofa_cfg.get('hrir_length_mode', 'Auto'),
                             sofa_cfg.get('hrir_length', 256), sr),
@@ -207,6 +215,15 @@ def process_sofa_exports(config, progress_callback, log_callback, error_callback
             # A just-terminated child can still hold its manifest file open on
             # Windows; ignore cleanup errors rather than fail the whole run.
             shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        if results is not None:
+            for j in jobs:
+                if j.get('ok'):
+                    results.setdefault(j['input'], []).append({
+                        'output': j['output'],
+                        'samplerate': j['target_fs'],
+                        'eq': j['eq'],
+                    })
 
         if was_stopped:
             return False

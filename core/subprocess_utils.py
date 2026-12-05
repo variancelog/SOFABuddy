@@ -239,6 +239,39 @@ def _parse_job_sentinels(captured_lines):
     return ok, fail
 
 
+def _parse_job_outcomes(captured_lines):
+    """Ordered per-job outcomes (True = [JOB OK], False = [JOB FAIL]). A manifest
+    run prints exactly one sentinel per job, in job order, so zipping this with
+    a chunk's job list attributes success to individual jobs (the sentinel
+    itself only names the input file, which several jobs can share)."""
+    out = []
+    for line in captured_lines:
+        if line.startswith("[JOB OK] "):
+            out.append((True, line[len("[JOB OK] "):].strip()))
+        elif line.startswith("[JOB FAIL] "):
+            # "<input>: <err>"; the input path may itself contain ": " on
+            # Windows ("C:\..."), so it's matched by prefix in the caller.
+            out.append((False, line[len("[JOB FAIL] "):].strip()))
+    return out
+
+
+def _mark_ok_jobs(jobs, outcomes):
+    """Set job["ok"] = True for jobs whose [JOB OK] sentinel arrived. Pairing is
+    by order, cross-checked against each job's input path; at the first
+    mismatch (a lost or garbled line) pairing stops, so a later sentinel can
+    never be credited to the wrong job."""
+    for job, (job_ok, text) in zip(jobs, outcomes):
+        if not isinstance(job, dict):
+            continue
+        inp = job.get("input")
+        if inp is not None:
+            inp = str(inp)
+            if not (text == inp if job_ok else text.startswith(inp + ":")):
+                return
+        if job_ok:
+            job["ok"] = True
+
+
 def run_chunks_parallel(chunk_specs, max_workers, progress_callback, log_callback,
                          stop_checker, log_path, error_callback, env=None):
     """
@@ -248,7 +281,8 @@ def run_chunks_parallel(chunk_specs, max_workers, progress_callback, log_callbac
       'cmd'         — subprocess argv (backend script invoked with --manifest)
       'desc'        — human-readable label for progress/log lines
       'jobs'        — the list of per-file job dicts this chunk's manifest
-                       contains (only its length is used, for progress math)
+                       contains (its length drives progress math; a job whose
+                       [JOB OK] sentinel arrived gets job["ok"] = True)
       'input_path'  — (optional) shown as the "Input:" line if the whole
                        chunk fails before any per-job sentinel is parseable
 
@@ -322,6 +356,7 @@ def run_chunks_parallel(chunk_specs, max_workers, progress_callback, log_callbac
             ok_files, fail_pairs = _parse_job_sentinels(captured)
             sentinel_total = len(ok_files) + len(fail_pairs)
             failed_files.extend(fail_pairs)
+            _mark_ok_jobs(chunk["jobs"], _parse_job_outcomes(captured))
 
             with progress_lock:
                 if sentinel_total == 0 and rc != 0:
@@ -338,7 +373,7 @@ def run_chunks_parallel(chunk_specs, max_workers, progress_callback, log_callbac
                 shortfall = len(chunk["jobs"]) - seen
                 if shortfall > 0:
                     completed_jobs = min(completed_jobs + shortfall, total_jobs)
-                _emit_progress(chunk["desc"])
+                    _emit_progress(chunk["desc"])
 
             if fail_pairs:
                 log_callback(
