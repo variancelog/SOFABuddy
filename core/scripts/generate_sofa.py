@@ -1,5 +1,6 @@
 import argparse
 import contextlib
+from dataclasses import dataclass
 import io
 import json
 import os
@@ -139,37 +140,69 @@ def _extend_per_direction(raw_sofa, H_raw, freqs, target_fs, args, onset_buffer)
     return H_rep, dbg
 
 
-def band_limit_dfeq(eq_filter_mag, freqs, src_fs, target_fs):
-    """Keep DFEQ from boosting the band above the source's Nyquist after upsampling.
+@dataclass(frozen=True)
+class DfeqTopBandParams:
+    """Fixed constants of the DFEQ top-band rule (a safety rule, not a setting).
 
-    Above the source's Nyquist an upsampled response holds only resampler noise,
-    which the full-band EQ would raise to full level. Only for an upsampled output
-    (target_fs > src_fs, same 1 Hz tolerance as the resample step) and only when
-    some bins lie above f_lim = 0.9 x source Nyquist: below f_lim the EQ is
-    unchanged; above it, the mean log gain of the 1/6 octave just below f_lim is
-    held and tapered to 0 dB at the source's Nyquist (raised cosine in log
-    frequency, about 0.15 octave), 0 dB above it, so nothing the source does not
-    contain is ever boosted. Otherwise returns eq_filter_mag itself, so the result
-    is bit-exact.
+    Measured on real files; changing a value is a deliberate behaviour change.
     """
-    if target_fs - src_fs <= 1.0:
-        return eq_filter_mag
+    top_hz: float = 20000.0          # never correct above this ...
+    nyquist_frac: float = 0.9        # ... or above this fraction of the source Nyquist
+    hold_octaves: float = 1.0 / 6.0  # gain held above f_top = mean log gain of this span below it
+    fade_octaves: float = 1.0 / 3.0  # raised-cosine fade to 0 dB over this span (capped at source Nyquist)
+    cap_db: float = 18.0             # boost ceiling (boosts only; cuts untouched)
+    knee_db: float = 6.0             # soft knee, centred on cap_db (starts at cap_db - knee_db / 2)
+
+
+DFEQ_TOP_BAND = DfeqTopBandParams()
+
+
+def _soft_cap_boost(eq_mag, cap_db, knee_db):
+    """Soft-knee ceiling on the EQ gain in dB: identity up to cap - knee/2, a quadratic knee
+    reaching cap_db at cap + knee/2, flat above. Returns eq_mag itself when no bin reaches the knee."""
+    g = 20.0 * np.log10(np.maximum(eq_mag, 1e-30))
+    lo, hi = cap_db - knee_db / 2.0, cap_db + knee_db / 2.0
+    if g.max() <= lo:
+        return eq_mag
+    y = np.where(g <= lo, g, np.where(g >= hi, cap_db, g - (g - lo) ** 2 / (2.0 * knee_db)))
+    return 10.0 ** (y / 20.0)
+
+
+def limit_dfeq_top_band(eq_filter_mag, freqs, src_fs, params=DFEQ_TOP_BAND):
+    """Keep DFEQ from boosting a band the source does not contain (applies to every DFEQ output).
+
+    1. f_top = min(top_hz, nyquist_frac x source Nyquist). Below f_top the EQ is unchanged.
+    2. Above f_top the mean log gain of the hold span just below f_top is held and faded to 0 dB
+       with a raised cosine in log frequency, ending at min(f_top x 2^fade, source Nyquist);
+       0 dB above. (Skipped when no bin lies above f_top.)
+    3. A soft-knee cap on boosts only, so a measurement that rolls off below f_top (e.g. a
+       cliff at 18 kHz) cannot be "filled in" with tens of dB of noise and pre-arrival ringing.
+    For a 44.1 kHz source step 2 is the old upsampling-only limit (0.9 x 22.05 kHz is just under
+    20 kHz), so those outputs are bit-identical when the cap does not engage.
+
+    Returns (eq, info); eq is eq_filter_mag itself when nothing changed. info has f_top,
+    cap_engaged and max_boost_db (largest boost of the returned EQ).
+    """
     src_nyq = src_fs / 2.0
-    f_lim = 0.9 * src_nyq
-    above = freqs > f_lim
-    if not above.any():
-        return eq_filter_mag
-    hold = (freqs >= f_lim * 2.0 ** (-1.0 / 6.0)) & ~above
-    if not hold.any():  # grid coarser than 1/6 octave: use the last bin below f_lim
-        hold = np.zeros_like(above)
-        hold[np.flatnonzero(~above)[-1]] = True
-    # floor: a zero EQ value (silent ear) would give log(0) = -inf and NaN at t = 1
-    hold_gain = np.mean(np.log(np.maximum(eq_filter_mag[..., hold], 1e-30)), axis=-1, keepdims=True)
-    t = np.minimum(np.log2(freqs[above] / f_lim) / np.log2(src_nyq / f_lim), 1.0)
-    taper = 0.5 * (1.0 + np.cos(np.pi * t))
-    out = eq_filter_mag.copy()
-    out[..., above] = np.exp(hold_gain * taper)
-    return out
+    f_top = min(params.top_hz, params.nyquist_frac * src_nyq)
+    out = eq_filter_mag
+    above = freqs > f_top
+    if above.any():
+        hold = (freqs >= f_top * 2.0 ** (-params.hold_octaves)) & ~above
+        if not hold.any():  # grid coarser than the hold span: use the last bin below f_top
+            hold = np.zeros_like(above)
+            hold[np.flatnonzero(~above)[-1]] = True
+        # floor: a zero EQ value (silent ear) would give log(0) = -inf and NaN at t = 1
+        hold_gain = np.mean(np.log(np.maximum(eq_filter_mag[..., hold], 1e-30)), axis=-1, keepdims=True)
+        f_end = min(f_top * 2.0 ** params.fade_octaves, src_nyq)
+        t = np.minimum(np.log2(freqs[above] / f_top) / np.log2(f_end / f_top), 1.0)
+        taper = 0.5 * (1.0 + np.cos(np.pi * t))
+        out = eq_filter_mag.copy()
+        out[..., above] = np.exp(hold_gain * taper)
+    capped = _soft_cap_boost(out, params.cap_db, params.knee_db)
+    info = dict(f_top=f_top, cap_engaged=capped is not out,
+                max_boost_db=float(20.0 * np.log10(max(capped.max(), 1e-30))))
+    return capped, info
 
 
 def _prepare_master(raw_sofa, target_fs, args):
@@ -470,11 +503,10 @@ def _finish_master(raw_sofa, prep, target_fs, apply_dfeq, output_path, args):
         # Corrective filter maps the repaired signal to the flat target
         flat_target = np.ones_like(DF_mag) * anchor_level
         eq_filter_mag = flat_target / (DF_mag_rep + 1e-12)
-        limited = band_limit_dfeq(eq_filter_mag, prep['freqs'], prep['src_fs'], target_fs)
-        if limited is not eq_filter_mag:
-            print(f"      Upsampled from {prep['src_fs']:.0f} Hz: EQ held and faded out above "
-                  f"{0.45 * prep['src_fs']:.0f} Hz.")
-            eq_filter_mag = limited
+        eq_filter_mag, eq_info = limit_dfeq_top_band(eq_filter_mag, prep['freqs'], prep['src_fs'])
+        print(f"      EQ held and faded out above {eq_info['f_top']:.0f} Hz; boost cap "
+              + (f"engaged (max boost {eq_info['max_boost_db']:+.1f} dB)." if eq_info['cap_engaged']
+                 else f"not needed (max boost {eq_info['max_boost_db']:+.1f} dB)."))
         
         log_eq = np.log(eq_filter_mag + 1e-12)
         full_log_eq = np.concatenate([log_eq, log_eq[..., -2:0:-1]], axis=-1)

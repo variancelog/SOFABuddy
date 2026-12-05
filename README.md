@@ -75,7 +75,7 @@ Controls the SOFA mastering stage. Toggle **SOFA Outputs** on to enable.
 | Auto Crossover | `sofa.xover_auto` (default on): Per-direction only; pick the crossover for each file from its dataset |
 | Crossover Hz | Per-direction (when Auto is off): `sofa.xover_per_direction`, default 300 Hz, range 250–600 Hz. Single curve: `sofa.xover`, default 1000 Hz, range 500–1200 Hz |
 | Un-EQ'd | Include unequalized SOFA output variants |
-| DF-EQ'd | Include diffuse-field-equalized output variants |
+| DF-EQ'd | Include diffuse-field-equalized output variants. The equalisation stops at 20 kHz (or 0.9 x the source's Nyquist frequency if lower), fades out above it, and never boosts by more than 18 dB, so the nearly empty top band of band-limited measurements (ARI, SS2) is not filled with noise |
 | Normalize Grid Radius | Harmonize all HRIRs to a target measurement distance |
 | Distance (m) | Target radius in metres (default 1.5 m) |
 | Balance ILDs | Estimate diffuse-field inter-aural level difference and correct it with a symmetric split-level gain when it exceeds the threshold |
